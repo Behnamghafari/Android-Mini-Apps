@@ -589,26 +589,39 @@ class DeveloperKeyboardService : InputMethodService() {
             }
         }
         panel.addView(surface, LinearLayout.LayoutParams(-1, dp(58)).apply { setMargins(dp(3), dp(1), dp(3), dp(1)) })
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        fun addMouseAction(label: String, action: (MouseAccessibilityService, Float, Float) -> Unit) {
-            controls.addView(actionButton(label) {
-                val service = MouseAccessibilityService.instance
-                if (service == null) Toast.makeText(this, "ابتدا سرویس موس را فعال کن.", Toast.LENGTH_SHORT).show()
-                else {
-                    val dm = resources.displayMetrics
-                    if (mouseCursorX.isNaN() || mouseCursorY.isNaN()) {
-                        mouseCursorX = dm.widthPixels / 2f; mouseCursorY = dm.heightPixels / 2f
-                    }
-                    action(service, mouseCursorX, mouseCursorY)
-                }
-            }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) })
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
         }
-        addMouseAction("کلیک") { svc, x, y -> svc.performClick(x, y) }
-        addMouseAction("دابل کلیک") { svc, x, y -> svc.performDoubleClick(x, y) }
-        addMouseAction("نگه‌دار") { svc, x, y -> svc.performLongPress(x, y) }
-        addMouseAction("اسکرول ↑") { svc, x, y -> svc.performScroll(x, y, true) }
-        addMouseAction("اسکرول ↓") { svc, x, y -> svc.performScroll(x, y, false) }
-        panel.addView(controls, LinearLayout.LayoutParams(-1, dp(34)))
+        fun addNavigationButton(label: String, keyCode: Int, horizontal: Boolean = false) {
+            val button = actionButton(label, {
+                val hasSelection = currentInputConnection?.getSelectedText(0)?.isNotEmpty() == true
+                if (horizontal && hasSelection) {
+                    sendModifiedKey(keyCode, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON)
+                } else {
+                    sendCaretKey(keyCode)
+                }
+                if (horizontal) requestSpellCheck()
+            })
+            if (horizontal) {
+                button.setOnLongClickListener {
+                    val hasSelection = currentInputConnection?.getSelectedText(0)?.isNotEmpty() == true
+                    val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON or
+                        if (hasSelection) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
+                    sendModifiedKey(keyCode, meta)
+                    requestSpellCheck()
+                    true
+                }
+            }
+            controls.addView(button, LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                setMargins(dp(2), dp(1), dp(2), dp(1))
+            })
+        }
+        addNavigationButton("↑ خط", KeyEvent.KEYCODE_DPAD_UP)
+        addNavigationButton("↓ خط", KeyEvent.KEYCODE_DPAD_DOWN)
+        addNavigationButton("←", KeyEvent.KEYCODE_DPAD_LEFT, horizontal = true)
+        addNavigationButton("→", KeyEvent.KEYCODE_DPAD_RIGHT, horizontal = true)
+        panel.addView(controls, LinearLayout.LayoutParams(-1, dp(38)))
         root.addView(panel, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(2), 0, dp(3)) })
     }
 
