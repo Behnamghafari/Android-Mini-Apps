@@ -53,13 +53,14 @@ class DeveloperKeyboardService : InputMethodService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val spellListener = object : SpellCheckerSessionListener {
         override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
-            val suggestions = if (results.isNotEmpty()) {
+            val systemSuggestions = if (results.isNotEmpty()) {
                 val info = results[0]
-                ((0 until info.suggestionsCount).mapNotNull { info.getSuggestionAt(it) } +
-                    personalLexicon.suggestions(activeSpellWord, if (isEnglish) "en" else "fa"))
-                    .filter { it.isNotBlank() && !it.equals(activeSpellWord, ignoreCase = true) }
-                    .distinct().take(3)
+                (0 until info.suggestionsCount).mapNotNull { info.getSuggestionAt(it) }
             } else emptyList()
+            val learnedSuggestions = personalLexicon.suggestions(activeSpellWord, if (isEnglish) "en" else "fa")
+            val suggestions = (systemSuggestions + learnedSuggestions)
+                .filter { it.isNotBlank() && !it.equals(activeSpellWord, ignoreCase = true) }
+                .distinct().take(3)
             mainHandler.post {
                 spellSuggestions = suggestions
                 if (!mouseMode && !clipboardMode) {
