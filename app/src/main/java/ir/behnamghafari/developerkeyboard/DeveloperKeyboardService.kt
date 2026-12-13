@@ -315,6 +315,13 @@ class DeveloperKeyboardService : InputMethodService() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    private fun sendCaretKey(keyCode: Int) {
+        val connection = currentInputConnection ?: return
+        val now = SystemClock.uptimeMillis()
+        connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode))
+        connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode))
+    }
+
     private fun sendModifiedKey(keyCode: Int, extraMeta: Int = 0) {
         val connection = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
@@ -348,6 +355,10 @@ class DeveloperKeyboardService : InputMethodService() {
                 setInputView(buildKeyboard())
             }
             "ترجمه" -> {
+                if (isPasswordField()) {
+                    Toast.makeText(this, "ترجمه در فیلدهای رمز عبور غیرفعال است.", Toast.LENGTH_SHORT).show()
+                    return
+                }
                 mouseMode = false
                 clipboardMode = false
                 translatorMode = true
@@ -553,11 +564,21 @@ class DeveloperKeyboardService : InputMethodService() {
                         if (mouseCursorX.isNaN() || mouseCursorY.isNaN()) {
                             mouseCursorX = dm.widthPixels / 2f; mouseCursorY = dm.heightPixels / 2f
                         }
-                        val x1 = mouseCursorX; val y1 = mouseCursorY
-                        val x2 = (x1 + (ex-sx)*2.4f).coerceIn(2f, dm.widthPixels-2f)
-                        val y2 = (y1 + (ey-sy)*2.4f).coerceIn(2f, dm.heightPixels-2f)
-                        if (moved) { mouseCursorX=x2; mouseCursorY=y2 }
-                        service.performPointerGesture(x1, y1, mouseCursorX, mouseCursorY, moved)
+                        val deltaX = ex - sx
+                        val deltaY = ey - sy
+                        if (moved && kotlin.math.abs(deltaX) > kotlin.math.abs(deltaY)) {
+                            val steps = (kotlin.math.abs(deltaX) / dp(12)).toInt().coerceIn(1, 12)
+                            val keyCode = if (deltaX < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+                            repeat(steps) { sendCaretKey(keyCode) }
+                        } else if (moved) {
+                            val x1 = mouseCursorX; val y1 = mouseCursorY
+                            val x2 = (x1 + deltaX*2.4f).coerceIn(2f, dm.widthPixels-2f)
+                            val y2 = (y1 + deltaY*2.4f).coerceIn(2f, dm.heightPixels-2f)
+                            mouseCursorX=x2; mouseCursorY=y2
+                            service.performPointerGesture(x1, y1, mouseCursorX, mouseCursorY, true)
+                        } else {
+                            service.performClick(mouseCursorX, mouseCursorY)
+                        }
                     }
                     true
                 }
@@ -605,6 +626,10 @@ class DeveloperKeyboardService : InputMethodService() {
             maxLines = 3; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(3), dp(5), dp(3))
             background = GradientDrawable().apply { cornerRadius = dp(5).toFloat(); setColor(Color.rgb(47, 56, 70)) }
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(3), 0, dp(3)) })
+        panel.addView(TextView(this).apply {
+            text = "با زدن دکمهٔ ترجمه، متن بالا برای ترجمه به سرویس آنلاین Google ارسال می‌شود."
+            setTextColor(Color.rgb(185, 195, 210)); textSize = 10f; gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1, dp(28)))
         if (translationResult.isNotBlank()) {
             panel.addView(TextView(this).apply {
                 text = translationResult; setTextColor(Color.WHITE); textSize = 13f
