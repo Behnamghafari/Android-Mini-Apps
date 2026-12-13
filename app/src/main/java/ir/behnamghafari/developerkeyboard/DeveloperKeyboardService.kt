@@ -20,6 +20,14 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.textservice.SpellCheckerSession
+import android.view.textservice.SpellCheckerSession.SpellCheckerSessionListener
+import android.view.textservice.SuggestionsInfo
+import android.view.textservice.TextInfo
+import android.view.textservice.TextServicesManager
+import android.os.Handler
+import android.os.Looper
+import java.util.Locale
 import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -37,6 +45,27 @@ class DeveloperKeyboardService : InputMethodService() {
     private lateinit var clipboardPrefs: SharedPreferences
     private val clipboardHistory = mutableListOf<String>()
     private val pinnedClips = linkedSetOf<String>()
+    private var spellSession: SpellCheckerSession? = null
+    private var activeSpellWord = ""
+    private var spellSuggestions = emptyList<String>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val spellListener = object : SpellCheckerSessionListener {
+        override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
+            val suggestions = if (results.isNotEmpty()) {
+                val info = results[0]
+                (0 until info.suggestionsCount).mapNotNull { info.getSuggestionAt(it) }
+                    .filter { it.isNotBlank() && !it.equals(activeSpellWord, ignoreCase = true) }
+                    .distinct().take(3)
+            } else emptyList()
+            mainHandler.post {
+                spellSuggestions = suggestions
+                if (!mouseMode && !clipboardMode && window?.window?.isActive == true) {
+                    setInputView(buildKeyboard())
+                }
+            }
+        }
+        override fun onGetSentenceSuggestions(results: Array<android.view.textservice.SentenceSuggestionsInfo>) = Unit
+    }
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
 
     // Two always-visible coding rows; the optional third row holds punctuation.
@@ -61,10 +90,13 @@ class DeveloperKeyboardService : InputMethodService() {
         clipboardPrefs = getSharedPreferences("keyboard_clipboard", MODE_PRIVATE)
         loadClipboard()
         clipboardManager.addPrimaryClipChangedListener(clipboardListener)
+        refreshSpellChecker()
     }
 
     override fun onDestroy() {
         try { clipboardManager.removePrimaryClipChangedListener(clipboardListener) } catch (_: Exception) { }
+        spellSession?.close()
+        spellSession = null
         super.onDestroy()
     }
 
@@ -75,6 +107,7 @@ class DeveloperKeyboardService : InputMethodService() {
         shift = false
         control = false
         alt = false
+        refreshSpellChecker()
     }
 
     private fun buildKeyboard(): View {
@@ -87,6 +120,7 @@ class DeveloperKeyboardService : InputMethodService() {
 
         if (mouseMode) return buildMouseKeyboard(root)
         if (clipboardMode) return buildClipboardKeyboard(root)
+        if (spellSuggestions.isNotEmpty()) addSuggestionRow(root)
 
         if (numberMode) addWeightedKeyRow(root, numberRow, height = 32, symbolRow = true)
         primarySymbolRows.forEach { row -> addWeightedKeyRow(root, row, height = 32, symbolRow = true) }
@@ -260,6 +294,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 isEnglish = !isEnglish
                 control = false
                 alt = false
+                refreshSpellChecker()
                 setInputView(buildKeyboard())
             }
             "123", "ABC" -> {
@@ -308,12 +343,73 @@ class DeveloperKeyboardService : InputMethodService() {
                 } else {
                     val output = if (shift) (shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key) else key
                     connection.commitText(output, 1)
+                    if (output.firstOrNull()?.isLetter() == true) requestSpellCheck()
+                    else if (output.firstOrNull()?.isWhitespace() == true) {
+                        spellSuggestions = emptyList()
+                        activeSpellWord = ""
+                    }
                 }
                 clearOneShotModifiers()
             }
         }
     }
 
+
+
+    private fun refreshSpellChecker() {
+        spellSession?.close()
+        spellSession = null
+        spellSuggestions = emptyList()
+        activeSpellWord = ""
+        try {
+            val manager = getSystemService(TEXT_SERVICES_MANAGER_SERVICE) as TextServicesManager
+            val locale = if (isEnglish) Locale.ENGLISH else Locale("fa")
+            spellSession = manager.newSpellCheckerSession(null, locale, spellListener, true)
+        } catch (_: Exception) {
+            spellSession = null
+        }
+    }
+
+    private fun requestSpellCheck() {
+        val connection = currentInputConnection ?: return
+        val before = connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+        val word = before.takeLastWhile { it.isLetter() }
+        if (word.length < 2) {
+            if (spellSuggestions.isNotEmpty()) {
+                spellSuggestions = emptyList()
+                activeSpellWord = ""
+            }
+            return
+        }
+        if (word == activeSpellWord) return
+        activeSpellWord = word
+        try {
+            spellSession?.getSuggestions(TextInfo(word), 3)
+        } catch (_: Exception) {
+            spellSuggestions = emptyList()
+        }
+    }
+
+    private fun addSuggestionRow(root: LinearLayout) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        spellSuggestions.forEach { suggestion ->
+            row.addView(actionButton(suggestion, {
+                val connection = currentInputConnection ?: return@actionButton
+                val count = activeSpellWord.codePointCount(0, activeSpellWord.length)
+                connection.deleteSurroundingTextInCodePoints(count, 0)
+                connection.commitText(suggestion, 1)
+                activeSpellWord = suggestion
+                spellSuggestions = emptyList()
+                setInputView(buildKeyboard())
+            }), LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                setMargins(dp(2), dp(1), dp(2), dp(1))
+            })
+        }
+        root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)))
+    }
 
     private fun sendShortcut(keyCode: Int) {
         val connection = currentInputConnection ?: return
