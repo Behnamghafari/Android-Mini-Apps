@@ -34,6 +34,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private var spellSuggestionsWord = ""
     private var spellSuggestions: List<String> = emptyList()
     private var spellLooksLikeTypo = false
+    private var spellRequestInFlight = false
     private var currentWord = ""
     private var previousWord = ""
     private var suggestionWords: List<String> = emptyList()
@@ -51,7 +52,12 @@ class DeveloperKeyboardService : InputMethodService() {
                 .take(5)
             val attributes = result.suggestionsAttributes
             mainHandler.post {
-                if (word != currentWord) return@post
+                spellRequestInFlight = false
+                if (word != currentWord) {
+                    pendingSpellWord = ""
+                    updateSuggestions()
+                    return@post
+                }
                 spellSuggestionsWord = word
                 spellSuggestions = values
                 spellLooksLikeTypo =
@@ -124,6 +130,7 @@ class DeveloperKeyboardService : InputMethodService() {
         spellSuggestionsWord = ""
         spellSuggestions = emptyList()
         spellLooksLikeTypo = false
+        spellRequestInFlight = false
     }
 
     private fun isTextSuggestionAllowed(): Boolean {
@@ -153,14 +160,19 @@ class DeveloperKeyboardService : InputMethodService() {
         }
 
         if (currentWord.isNotBlank() && currentWord.any { it.isLetter() } &&
-            isTextSuggestionAllowed() && currentWord != pendingSpellWord
+            isTextSuggestionAllowed() && currentWord != pendingSpellWord &&
+            currentWord != spellSuggestionsWord && !spellRequestInFlight
         ) {
-            pendingSpellWord = currentWord
-            spellSuggestionsWord = ""
-            spellSuggestions = emptyList()
-            spellLooksLikeTypo = false
-            spellCheckerSession?.getSuggestions(TextInfo(currentWord), 5, false)
-        } else if (currentWord.isBlank()) {
+            val session = spellCheckerSession
+            if (session != null) {
+                pendingSpellWord = currentWord
+                spellSuggestionsWord = ""
+                spellSuggestions = emptyList()
+                spellLooksLikeTypo = false
+                spellRequestInFlight = true
+                session.getSuggestions(arrayOf(TextInfo(currentWord)), 5)
+            }
+        } else if (currentWord.isBlank() && !spellRequestInFlight) {
             pendingSpellWord = ""
             spellSuggestionsWord = ""
             spellSuggestions = emptyList()
