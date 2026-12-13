@@ -418,10 +418,14 @@ class DeveloperKeyboardService : InputMethodService() {
         }
         if (word == activeSpellWord) return
         activeSpellWord = word
+        spellSuggestions = personalLexicon.suggestions(word, if (isEnglish) "en" else "fa")
+        if (spellSuggestions.isNotEmpty() && !mouseMode && !clipboardMode) {
+            setInputView(buildKeyboard())
+        }
         try {
             spellSession?.getSuggestions(TextInfo(word), 3)
         } catch (_: Exception) {
-            spellSuggestions = emptyList()
+            if (spellSuggestions.isEmpty()) spellSuggestions = emptyList()
         }
     }
 
