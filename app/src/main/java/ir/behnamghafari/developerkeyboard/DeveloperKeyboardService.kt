@@ -140,7 +140,7 @@ class DeveloperKeyboardService : InputMethodService() {
         )
         letterRows.forEach { row -> addWeightedKeyRow(root, row.map { if (shift && isEnglish) it.uppercase() else it }, height = 40) }
 
-        addScrollableKeyRow(root, listOf("Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→", "Undo", "Redo", "Mouse", "Clip"),
+        addScrollableKeyRow(root, listOf("Undo", "Redo", "Mouse", "Clip", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
             height = 32, keyWidth = 41, utility = true)
 
         val numberLabel = if (numberMode) "ABC" else "123"
@@ -274,6 +274,7 @@ class DeveloperKeyboardService : InputMethodService() {
             "Mouse" -> {
                 clipboardMode = false
                 mouseMode = true
+                PointerAccessibilityService.instance?.showPointer()
                 if (PointerAccessibilityService.instance == null) {
                     Toast.makeText(this, "برای استفاده از موس، سرویس دسترس‌پذیری کیبورد را فعال کن.", Toast.LENGTH_LONG).show()
                     startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -287,6 +288,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 setInputView(buildKeyboard())
             }
             "بازگشت" -> {
+                PointerAccessibilityService.instance?.hidePointer()
                 mouseMode = false
                 clipboardMode = false
                 setInputView(buildKeyboard())
@@ -441,7 +443,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun buildMouseKeyboard(root: LinearLayout): View {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
-            "بازگشت" to { mouseMode = false; setInputView(buildKeyboard()) },
+            "بازگشت" to { PointerAccessibilityService.instance?.hidePointer(); mouseMode = false; setInputView(buildKeyboard()) },
             "کلیک" to { PointerAccessibilityService.instance?.click(); Unit },
             "دابل" to { PointerAccessibilityService.instance?.doubleClick(); Unit },
             "اسکرول ↑" to { PointerAccessibilityService.instance?.scroll(1); Unit },
@@ -500,7 +502,7 @@ class DeveloperKeyboardService : InputMethodService() {
         root.addView(pad, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
             setMargins(dp(2), dp(3), dp(2), dp(3))
         })
-        root.addView(actionButton("کلیپ‌بورد", { mouseMode = false; clipboardMode = true; setInputView(buildKeyboard()) }),
+        root.addView(actionButton("کلیپ‌بورد", { PointerAccessibilityService.instance?.hidePointer(); mouseMode = false; clipboardMode = true; setInputView(buildKeyboard()) }),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36)))
         root.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
         return root
