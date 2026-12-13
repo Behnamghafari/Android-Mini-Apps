@@ -35,7 +35,7 @@ class PointerAccessibilityService : AccessibilityService() {
         screenHeight = max(1, size.y)
         pointerX = screenWidth * 0.5f
         pointerY = screenHeight * 0.45f
-        val view = CursorView()
+        val view = CursorView().apply { visibility = View.INVISIBLE }
         cursorView = view
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -52,6 +52,15 @@ class PointerAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {
             cursorView = null
         }
+    }
+
+    fun showPointer() {
+        cursorView?.visibility = View.VISIBLE
+        cursorView?.invalidate()
+    }
+
+    fun hidePointer() {
+        cursorView?.visibility = View.INVISIBLE
     }
 
     fun moveBy(dx: Float, dy: Float) {
