@@ -314,8 +314,8 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun sendCaretKey(keyCode: Int) {
         val connection = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
-        connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode))
-        connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode))
+        connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
     }
 
     private fun sendModifiedKey(keyCode: Int, extraMeta: Int = 0) {
