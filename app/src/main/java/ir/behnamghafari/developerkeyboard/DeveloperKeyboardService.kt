@@ -144,8 +144,13 @@ class DeveloperKeyboardService : InputMethodService() {
         val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
         val hasCurrent = before.isNotEmpty() && !before.last().isWhitespace()
         val tokens = before.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-        currentWord = if (hasCurrent) tokens.lastOrNull().orEmpty() else ""
-        previousWord = if (hasCurrent) tokens.dropLast(1).lastOrNull().orEmpty() else tokens.lastOrNull().orEmpty()
+        fun lettersOnly(value: String) = value.takeLastWhile { it.isLetter() || it == '\'' || it == '‌' }
+        currentWord = if (hasCurrent) lettersOnly(tokens.lastOrNull().orEmpty()) else ""
+        previousWord = if (hasCurrent) {
+            lettersOnly(tokens.dropLast(1).lastOrNull().orEmpty())
+        } else {
+            lettersOnly(tokens.lastOrNull().orEmpty())
+        }
 
         if (currentWord.isNotBlank() && currentWord.any { it.isLetter() } &&
             isTextSuggestionAllowed() && currentWord != pendingSpellWord
@@ -166,6 +171,11 @@ class DeveloperKeyboardService : InputMethodService() {
     }
 
     private fun refreshSuggestionWords() {
+        if (!isTextSuggestionAllowed()) {
+            suggestionWords = emptyList()
+            renderSuggestionButtons()
+            return
+        }
         val system = if (currentWord == spellSuggestionsWord && spellLooksLikeTypo) spellSuggestions else emptyList()
         suggestionWords = LocalPredictionModel.suggestions(currentWord, previousWord, isEnglish, system)
         renderSuggestionButtons()
