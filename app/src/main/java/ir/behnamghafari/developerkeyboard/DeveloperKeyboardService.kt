@@ -170,7 +170,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 spellSuggestions = emptyList()
                 spellLooksLikeTypo = false
                 spellRequestInFlight = true
-                session.getSuggestions(arrayOf(TextInfo(currentWord)), 5)
+                session.getSuggestions(TextInfo(currentWord), 5)
             }
         } else if (currentWord.isBlank() && !spellRequestInFlight) {
             pendingSpellWord = ""
