@@ -30,6 +30,42 @@ class MouseAccessibilityService : AccessibilityService() {
         dispatchGesture(gesture, null, null)
     }
 
+    fun performClick(x: Float, y: Float) = dispatchTap(x, y, 65L)
+
+    fun performLongPress(x: Float, y: Float) = dispatchTap(x, y, 650L)
+
+    fun performDoubleClick(x: Float, y: Float) {
+        val first = Path().apply { moveTo(x, y) }
+        val second = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(first, 0, 55L))
+            .addStroke(GestureDescription.StrokeDescription(second, 130L, 55L))
+            .build()
+        dispatchGesture(gesture, null, null)
+    }
+
+    fun performScroll(x: Float, y: Float, up: Boolean) {
+        val distance = 180f
+        val startY = if (up) y + distance else y - distance
+        val endY = if (up) y - distance else y + distance
+        val path = Path().apply {
+            moveTo(x, startY.coerceAtLeast(2f))
+            lineTo(x, endY.coerceAtLeast(2f))
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 320L))
+            .build()
+        dispatchGesture(gesture, null, null)
+    }
+
+    private fun dispatchTap(x: Float, y: Float, duration: Long) {
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, duration))
+            .build()
+        dispatchGesture(gesture, null, null)
+    }
+
     override fun onDestroy() {
         if (instance === this) instance = null
         super.onDestroy()
