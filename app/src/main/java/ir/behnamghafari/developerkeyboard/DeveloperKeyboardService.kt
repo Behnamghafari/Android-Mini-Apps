@@ -57,8 +57,7 @@ class DeveloperKeyboardService : InputMethodService() {
         if (numberMode) addWeightedKeyRow(root, numberRow, height = 32, symbolRow = true)
         primarySymbolRows.forEach { row -> addWeightedKeyRow(root, row, height = 32, symbolRow = true) }
         if (extraSymbols) {
-
-            addWeightedKeyRow(root, row, height = 32, symbolRow = true)
+            addWeightedKeyRow(root, extraSymbolRow, height = 32, symbolRow = true)
         }
 
         val letterRows = if (isEnglish) listOf(
