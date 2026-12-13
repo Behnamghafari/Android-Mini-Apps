@@ -125,7 +125,7 @@ class DeveloperKeyboardService : InputMethodService() {
             setBackgroundColor(Color.rgb(25, 28, 34))
         }
 
-        if (mouseMode) addMousePad(root)
+        if (mouseMode) return buildMousePad()
         if (clipboardMode) return buildClipboardKeyboard(root)
         if (spellSuggestions.isNotEmpty()) addSuggestionRow(root)
 
@@ -358,7 +358,15 @@ class DeveloperKeyboardService : InputMethodService() {
                     val handled = contextAction != 0 && connection.performContextMenuAction(contextAction)
                     if (!handled) sendModifiedKey(keyCode)
                 } else {
-                    val output = if (shift) (shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key) else key
+                    val output = if (shift) {
+                        shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key
+                    } else if (!isEnglish) {
+                        when (key) {
+                            "ز" -> "ژ"
+                            "ا" -> "آ"
+                            else -> key
+                        }
+                    } else key
                     connection.commitText(output, 1)
                     if (output.firstOrNull()?.isLetter() == true) requestSpellCheck()
                     else if (output.firstOrNull()?.isWhitespace() == true) {
@@ -458,42 +466,71 @@ class DeveloperKeyboardService : InputMethodService() {
         connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
     }
 
-    private fun addMousePad(root: LinearLayout) {
-        val panel = LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL; setPadding(dp(5),dp(2),dp(5),dp(3))
-            background=GradientDrawable().apply { cornerRadius=dp(8).toFloat(); setColor(Color.rgb(34,40,50)) }
+    private fun buildMousePad(): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setBackgroundColor(Color.rgb(25, 28, 34))
         }
-        panel.addView(android.widget.TextView(this).apply {
-            text="موس · حرکت نسبی با کشیدن انگشت، کلیک با ضربه"
-            setTextColor(Color.WHITE); gravity=Gravity.CENTER; textSize=10f
-        }, LinearLayout.LayoutParams(-1,dp(20)))
-        val surface=View(this).apply {
-            background=GradientDrawable().apply { cornerRadius=dp(7).toFloat(); setColor(Color.rgb(47,56,70)) }
+        root.addView(TextView(this).apply {
+            text = "موس · روی سطح بکشید و برای کلیک ضربه بزنید"
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            textSize = 13f
+        }, LinearLayout.LayoutParams(-1, dp(36)))
+
+        val surface = View(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.rgb(47, 56, 70))
+            }
         }
-        var sx=0f; var sy=0f; var ex=0f; var ey=0f; var moved=false
-        surface.setOnTouchListener { _, e ->
-            when(e.action) {
-                MotionEvent.ACTION_DOWN -> { sx=e.x; sy=e.y; ex=e.x; ey=e.y; moved=false; true }
-                MotionEvent.ACTION_MOVE -> { ex=e.x; ey=e.y; if(kotlin.math.abs(ex-sx)+kotlin.math.abs(ey-sy)>dp(5)) moved=true; true }
+        var sx = 0f
+        var sy = 0f
+        var ex = 0f
+        var ey = 0f
+        var moved = false
+        surface.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    sx = e.x; sy = e.y; ex = e.x; ey = e.y; moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    ex = e.x; ey = e.y
+                    if (kotlin.math.abs(ex - sx) + kotlin.math.abs(ey - sy) > dp(12)) moved = true
+                    true
+                }
                 MotionEvent.ACTION_UP -> {
-                    val service=MouseAccessibilityService.instance
-                    if(service==null) Toast.makeText(this,"سرویس موس را در تنظیمات دسترس‌پذیری فعال کنید",Toast.LENGTH_LONG).show()
-                    else {
-                        val dm=resources.displayMetrics
-                        if(mouseCursorX.isNaN() || mouseCursorY.isNaN()) { mouseCursorX=dm.widthPixels/2f; mouseCursorY=dm.heightPixels/2f }
-                        val x1=mouseCursorX; val y1=mouseCursorY
-                        val x2=(x1+(ex-sx)*2.4f).coerceIn(2f,dm.widthPixels-2f)
-                        val y2=(y1+(ey-sy)*2.4f).coerceIn(2f,dm.heightPixels-2f)
-                        if(moved) { mouseCursorX=x2; mouseCursorY=y2 }
-                        service.performPointerGesture(x1,y1,mouseCursorX,mouseCursorY,moved)
+                    val service = MouseAccessibilityService.instance
+                    if (service == null) {
+                        Toast.makeText(this, "سرویس موس را در تنظیمات دسترس‌پذیری فعال کنید", Toast.LENGTH_LONG).show()
+                    } else {
+                        val dm = resources.displayMetrics
+                        val x1 = (sx / v.width * dm.widthPixels).coerceIn(2f, dm.widthPixels - 2f)
+                        val y1 = (sy / v.height * (dm.heightPixels * 0.72f)).coerceIn(2f, dm.heightPixels - 2f)
+                        val x2 = (ex / v.width * dm.widthPixels).coerceIn(2f, dm.widthPixels - 2f)
+                        val y2 = (ey / v.height * (dm.heightPixels * 0.72f)).coerceIn(2f, dm.heightPixels - 2f)
+                        service.performPointerGesture(x1, y1, x2, y2, moved)
                     }
                     true
                 }
                 else -> true
             }
         }
-        panel.addView(surface,LinearLayout.LayoutParams(-1,dp(58)).apply { setMargins(dp(3),dp(1),dp(3),dp(1)) })
-        root.addView(panel,LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0,dp(2),0,dp(3)) })
+        root.addView(surface, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            setMargins(dp(4), dp(5), dp(4), dp(5))
+        })
+        root.addView(Button(this).apply {
+            text = "بازگشت به کیبورد"
+            isAllCaps = false
+            setOnClickListener {
+                mouseMode = false
+                setInputView(buildKeyboard())
+            }
+        }, LinearLayout.LayoutParams(-1, dp(42)))
+        return root
     }
 
     private fun buildClipboardKeyboard(root: LinearLayout): View {
