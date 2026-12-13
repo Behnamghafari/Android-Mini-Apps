@@ -336,6 +336,7 @@ class DeveloperKeyboardService : InputMethodService() {
             "Redo" -> { sendShortcut(KeyEvent.KEYCODE_Y); clearOneShotModifiers() }
             "Mouse" -> {
                 clipboardMode = false
+                translatorMode = false
                 mouseMode = !mouseMode
                 if (mouseMode && MouseAccessibilityService.instance == null) {
                     Toast.makeText(this, "برای استفاده از موس، سرویس دسترس‌پذیری کیبورد را فعال کن.", Toast.LENGTH_LONG).show()
@@ -414,8 +415,8 @@ class DeveloperKeyboardService : InputMethodService() {
             "Home" -> { sendModifiedKey(KeyEvent.KEYCODE_MOVE_HOME); clearOneShotModifiers() }
             "End" -> { sendModifiedKey(KeyEvent.KEYCODE_MOVE_END); clearOneShotModifiers() }
             "Esc" -> { sendModifiedKey(KeyEvent.KEYCODE_ESCAPE); clearOneShotModifiers() }
-            "←" -> { sendModifiedKey(KeyEvent.KEYCODE_DPAD_LEFT); clearOneShotModifiers() }
-            "→" -> { sendModifiedKey(KeyEvent.KEYCODE_DPAD_RIGHT); clearOneShotModifiers() }
+            "←" -> { sendModifiedKey(KeyEvent.KEYCODE_DPAD_LEFT); requestSpellCheck(); clearOneShotModifiers() }
+            "→" -> { sendModifiedKey(KeyEvent.KEYCODE_DPAD_RIGHT); requestSpellCheck(); clearOneShotModifiers() }
             "↑" -> { sendModifiedKey(KeyEvent.KEYCODE_DPAD_UP); clearOneShotModifiers() }
             "↓" -> { sendModifiedKey(KeyEvent.KEYCODE_DPAD_DOWN); clearOneShotModifiers() }
             else -> {
@@ -566,6 +567,7 @@ class DeveloperKeyboardService : InputMethodService() {
                             val steps = (kotlin.math.abs(deltaX) / dp(12)).toInt().coerceIn(1, 12)
                             val keyCode = if (deltaX < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
                             repeat(steps) { sendCaretKey(keyCode) }
+                            requestSpellCheck()
                         } else if (moved) {
                             val x1 = mouseCursorX; val y1 = mouseCursorY
                             val x2 = (x1 + deltaX*2.4f).coerceIn(2f, dm.widthPixels-2f)
