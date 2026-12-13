@@ -18,7 +18,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private var alt = false
 
     private val symbolPairs = listOf(
-        "`" to "~", "1" to "!", "2" to "@", "3" to "#", "4" to "$",
+        "`" to "~", "1" to "!", "2" to "@", "3" to "#", "4" to "\\$",
         "5" to "%", "6" to "^", "7" to "&", "8" to "*", "9" to "(",
         "0" to ")", "-" to "_", "=" to "+", "[" to "{", "]" to "}",
         "\\" to "|", ";" to ":", "'" to "\"", "," to "<", "." to ">", "/" to "?"
@@ -156,9 +156,10 @@ class DeveloperKeyboardService : InputMethodService() {
     }
 
     private fun clearOneShotModifiers() {
+        val changed = shift || control || alt
         shift = false
         control = false
         alt = false
-        setInputView(buildKeyboard())
+        if (changed) setInputView(buildKeyboard())
     }
 }
