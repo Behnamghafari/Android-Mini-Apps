@@ -1,7 +1,6 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    testImplementation("junit:junit:4.13.2")
 }
 
 android {
@@ -25,7 +24,12 @@ android {
         unitTests.isReturnDefaultValues = true
     }
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     kotlinOptions {
         jvmTarget = "17"
     }
+    testImplementation("junit:junit:4.13.2")
 }
