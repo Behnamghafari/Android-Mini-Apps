@@ -125,7 +125,7 @@ class DeveloperKeyboardService : InputMethodService() {
             setBackgroundColor(Color.rgb(25, 28, 34))
         }
 
-        if (mouseMode) return buildMousePad()
+        if (mouseMode) addMousePad(root)
         if (clipboardMode) return buildClipboardKeyboard(root)
         if (spellSuggestions.isNotEmpty()) addSuggestionRow(root)
 
@@ -255,8 +255,46 @@ class DeveloperKeyboardService : InputMethodService() {
                     }
                 )
             }
-            setOnClickListener { handleKey(key) }
+            if (!isEnglish && key in setOf("ا", "ز")) {
+                var longPressed = false
+                val longPressAction = Runnable {
+                    longPressed = true
+                    handleLongPressKey(key)
+                }
+                setOnTouchListener { _, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            longPressed = false
+                            mainHandler.postDelayed(longPressAction, 500L)
+                            true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            mainHandler.removeCallbacks(longPressAction)
+                            if (!longPressed) handleKey(key)
+                            true
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            mainHandler.removeCallbacks(longPressAction)
+                            true
+                        }
+                        else -> true
+                    }
+                }
+            } else {
+                setOnClickListener { handleKey(key) }
+            }
         }
+    }
+
+    private fun handleLongPressKey(key: String) {
+        val output = when (key) {
+            "ا" -> "آ"
+            "ز" -> "ژ"
+            else -> return
+        }
+        currentInputConnection?.commitText(output, 1)
+        requestSpellCheck()
+        clearOneShotModifiers()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -360,12 +398,6 @@ class DeveloperKeyboardService : InputMethodService() {
                 } else {
                     val output = if (shift) {
                         shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key
-                    } else if (!isEnglish) {
-                        when (key) {
-                            "ز" -> "ژ"
-                            "ا" -> "آ"
-                            else -> key
-                        }
                     } else key
                     connection.commitText(output, 1)
                     if (output.firstOrNull()?.isLetter() == true) requestSpellCheck()
