@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 
 class DeveloperKeyboardService : InputMethodService() {
@@ -16,12 +17,14 @@ class DeveloperKeyboardService : InputMethodService() {
     private var shift = false
     private var control = false
     private var alt = false
+    private var showNumbers = false
 
+    // One compact, horizontally scrollable row. Shift shows the paired symbol.
     private val symbolPairs = listOf(
-        "`" to "~", "1" to "!", "2" to "@", "3" to "#", "4" to "\\$",
-        "5" to "%", "6" to "^", "7" to "&", "8" to "*", "9" to "(",
-        "0" to ")", "-" to "_", "=" to "+", "[" to "{", "]" to "}",
-        "\\" to "|", ";" to ":", "'" to "\"", "," to "<", "." to ">", "/" to "?"
+        "`" to "~", "!" to "¡", "@" to "@", "#" to "#", "\$" to "\$",
+        "%" to "%", "^" to "^", "&" to "&", "*" to "*", "(" to ")", 
+        "-" to "_", "=" to "+", "[" to "{", "]" to "}", "\\" to "|",
+        ";" to ":", "'" to "\"", "," to "<", "." to ">", "/" to "?"
     )
 
     override fun onCreateInputView(): View = buildKeyboard()
@@ -36,12 +39,15 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun buildKeyboard(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(3, 4, 3, 4)
+            setPadding(dp(1), dp(1), dp(1), dp(1))
             setBackgroundColor(Color.rgb(27, 30, 36))
         }
 
-        addRow(root, symbolPairs.take(11).map { if (shift) it.second else it.first }, compact = true)
-        addRow(root, symbolPairs.drop(11).map { if (shift) it.second else it.first }, compact = true)
+        addScrollableSymbolRow(root)
+
+        if (showNumbers) {
+            addRow(root, listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), compact = true)
+        }
 
         val letterRows = if (isEnglish) listOf(
             listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
@@ -55,9 +61,32 @@ class DeveloperKeyboardService : InputMethodService() {
         letterRows.forEach { row ->
             addRow(root, row.map { if (shift && isEnglish) it.uppercase() else it })
         }
-        addRow(root, listOf("Ctrl", "Shift", "Alt", "Tab", "🌐", "←", "→", "⌫"))
+        addRow(root, listOf("Ctrl", "Shift", "Alt", "Tab", "123", "🌐", "←", "→", "⌫"))
         addRow(root, listOf("Esc", "Home", "End", "Space", "Enter"))
         return root
+    }
+
+    private fun addScrollableSymbolRow(root: LinearLayout) {
+        val scroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        symbolPairs.forEach { pair ->
+            val key = if (shift) pair.second else pair.first
+            val button = createButton(key, compact = true)
+            row.addView(button, LinearLayout.LayoutParams(dp(31), dp(28)).apply {
+                setMargins(dp(1), dp(1), dp(1), dp(1))
+            })
+        }
+        scroll.addView(row)
+        root.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(30)
+        ))
     }
 
     private fun addRow(root: LinearLayout, keys: List<String>, compact: Boolean = false) {
@@ -66,35 +95,44 @@ class DeveloperKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER
         }
         keys.forEach { key ->
-            val modifier = key in listOf("Ctrl", "Shift", "Alt", "🌐", "⌫", "Enter")
-            val button = Button(this).apply {
-                text = when (key) {
-                    "Ctrl" -> if (control) "CTRL·" else "Ctrl"
-                    "Shift" -> if (shift) "SHIFT·" else "Shift"
-                    "Alt" -> if (alt) "ALT·" else "Alt"
-                    else -> key
-                }
-                isAllCaps = false
-                textSize = if (compact) 11f else if (key.length > 3) 10f else 14f
-                setTextColor(Color.WHITE)
-                setTypeface(typeface, Typeface.BOLD)
-                setPadding(0, 0, 0, 0)
-                minWidth = 0
-                minimumWidth = 0
-                minHeight = 0
-                minimumHeight = 0
-                backgroundTintList = android.content.res.ColorStateList.valueOf(
-                    if (modifier) Color.rgb(75, 91, 115) else Color.rgb(52, 57, 67)
-                )
-                setOnClickListener { handleKey(key) }
-            }
-            val heightDp = if (compact) 30 else 40
-            row.addView(button, LinearLayout.LayoutParams(0, (heightDp * resources.displayMetrics.density).toInt(), 1f).apply {
-                setMargins(1, 2, 1, 2)
+            val button = createButton(key, compact)
+            row.addView(button, LinearLayout.LayoutParams(
+                0, dp(if (compact) 28 else 36), 1f
+            ).apply {
+                setMargins(dp(1), dp(1), dp(1), dp(1))
             })
         }
         root.addView(row)
     }
+
+    private fun createButton(key: String, compact: Boolean): Button {
+        val modifier = key in listOf("Ctrl", "Shift", "Alt", "123", "🌐", "⌫", "Enter")
+        return Button(this).apply {
+            text = when (key) {
+                "Ctrl" -> if (control) "CTRL·" else "Ctrl"
+                "Shift" -> if (shift) "SHIFT·" else "Shift"
+                "Alt" -> if (alt) "ALT·" else "Alt"
+                else -> key
+            }
+            isAllCaps = false
+            textSize = if (compact) 10f else if (key.length > 3) 9f else 13f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, 0)
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            insetTop = 0
+            insetBottom = 0
+            backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (modifier) Color.rgb(75, 91, 115) else Color.rgb(52, 57, 67)
+            )
+            setOnClickListener { handleKey(key) }
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun sendModifiedKey(keyCode: Int, extraMeta: Int = 0) {
         val connection = currentInputConnection ?: return
@@ -114,6 +152,10 @@ class DeveloperKeyboardService : InputMethodService() {
                 isEnglish = !isEnglish
                 control = false
                 alt = false
+                setInputView(buildKeyboard())
+            }
+            "123" -> {
+                showNumbers = !showNumbers
                 setInputView(buildKeyboard())
             }
             "Ctrl" -> { control = !control; setInputView(buildKeyboard()) }
