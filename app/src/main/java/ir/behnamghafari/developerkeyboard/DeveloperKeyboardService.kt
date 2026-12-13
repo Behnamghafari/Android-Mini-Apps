@@ -607,7 +607,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 button.setOnLongClickListener {
                     val hasSelection = currentInputConnection?.getSelectedText(0)?.isNotEmpty() == true
                     val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON or
-                        if (hasSelection) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0
+                        (if (hasSelection) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0)
                     sendModifiedKey(keyCode, meta)
                     requestSpellCheck()
                     true
