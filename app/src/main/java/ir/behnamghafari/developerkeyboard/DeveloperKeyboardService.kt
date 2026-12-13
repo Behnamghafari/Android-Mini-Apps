@@ -5,10 +5,18 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.textservice.SuggestionsInfo
+import android.view.textservice.SpellCheckerSession
+import android.view.textservice.TextInfo
+import android.view.textservice.TextServicesManager
+import java.util.Locale
 import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -20,6 +28,41 @@ class DeveloperKeyboardService : InputMethodService() {
     private var alt = false
     private var numberMode = false
     private var extraSymbols = false
+
+    private var spellCheckerSession: SpellCheckerSession? = null
+    private var pendingSpellWord = ""
+    private var spellSuggestionsWord = ""
+    private var spellSuggestions: List<String> = emptyList()
+    private var spellLooksLikeTypo = false
+    private var currentWord = ""
+    private var previousWord = ""
+    private var suggestionWords: List<String> = emptyList()
+    private var suggestionButtons: List<Button> = emptyList()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val spellCheckerListener = object : SpellCheckerSession.SpellCheckerSessionListener {
+        override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
+            val result = results.firstOrNull() ?: return
+            val word = pendingSpellWord
+            val values = (0 until result.suggestionsCount)
+                .mapNotNull { result.getSuggestionAt(it) }
+                .filter { it.isNotBlank() && !it.equals(word, ignoreCase = true) }
+                .distinct()
+                .take(5)
+            val attributes = result.suggestionsAttributes
+            mainHandler.post {
+                if (word != currentWord) return@post
+                spellSuggestionsWord = word
+                spellSuggestions = values
+                spellLooksLikeTypo =
+                    attributes and SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO != 0 &&
+                    attributes and SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY == 0
+                refreshSuggestionWords()
+            }
+        }
+
+        override fun onGetSentenceSuggestions(results: Array<android.view.textservice.SentenceSuggestionsInfo>) = Unit
+    }
 
     // Two always-visible coding rows; the optional third row holds punctuation.
     private val primarySymbolRows = listOf(
@@ -44,6 +87,167 @@ class DeveloperKeyboardService : InputMethodService() {
         shift = false
         control = false
         alt = false
+        openSpellCheckerSession()
+        updateSuggestions()
+    }
+
+    override fun onFinishInput() {
+        spellCheckerSession?.close()
+        spellCheckerSession = null
+        pendingSpellWord = ""
+        spellSuggestionsWord = ""
+        spellSuggestions = emptyList()
+        super.onFinishInput()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        updateSuggestions()
+    }
+
+    private fun openSpellCheckerSession() {
+        spellCheckerSession?.close()
+        spellCheckerSession = null
+        val manager = getSystemService(TEXT_SERVICES_MANAGER_SERVICE) as? TextServicesManager ?: return
+        val locale = if (isEnglish) Locale.forLanguageTag("en-US") else Locale.forLanguageTag("fa-IR")
+        spellCheckerSession = runCatching {
+            manager.newSpellCheckerSession(null, locale, spellCheckerListener, true)
+        }.getOrNull()
+        pendingSpellWord = ""
+        spellSuggestionsWord = ""
+        spellSuggestions = emptyList()
+        spellLooksLikeTypo = false
+    }
+
+    private fun isTextSuggestionAllowed(): Boolean {
+        val inputType = currentInputEditorInfo?.inputType ?: return false
+        if (inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        if (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == InputType.TYPE_TEXT_VARIATION_URI ||
+            variation == InputType.TYPE_TEXT_VARIATION_FILTER
+        ) return false
+        return inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0
+    }
+
+    private fun updateSuggestions() {
+        val before = currentInputConnection?.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+        val hasCurrent = before.isNotEmpty() && !before.last().isWhitespace()
+        val tokens = before.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        currentWord = if (hasCurrent) tokens.lastOrNull().orEmpty() else ""
+        previousWord = if (hasCurrent) tokens.dropLast(1).lastOrNull().orEmpty() else tokens.lastOrNull().orEmpty()
+
+        if (currentWord.isNotBlank() && currentWord.any { it.isLetter() } &&
+            isTextSuggestionAllowed() && currentWord != pendingSpellWord
+        ) {
+            pendingSpellWord = currentWord
+            spellSuggestionsWord = ""
+            spellSuggestions = emptyList()
+            spellLooksLikeTypo = false
+            spellCheckerSession?.requestSuggestions(TextInfo(currentWord), 5, false)
+        } else if (currentWord.isBlank()) {
+            pendingSpellWord = ""
+            spellSuggestionsWord = ""
+            spellSuggestions = emptyList()
+            spellLooksLikeTypo = false
+        }
+
+        refreshSuggestionWords()
+    }
+
+    private fun refreshSuggestionWords() {
+        val system = if (currentWord == spellSuggestionsWord && spellLooksLikeTypo) spellSuggestions else emptyList()
+        suggestionWords = LocalPredictionModel.suggestions(currentWord, previousWord, isEnglish, system)
+        renderSuggestionButtons()
+    }
+
+    private fun renderSuggestionButtons() {
+        suggestionButtons.forEachIndexed { index, button ->
+            val value = suggestionWords.getOrNull(index)
+            button.text = value.orEmpty()
+            button.isEnabled = value != null
+            button.alpha = if (value == null) 0.35f else 1f
+        }
+    }
+
+    private fun addSuggestionRow(root: LinearLayout) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        suggestionButtons = (0 until 3).map { index ->
+            Button(this).apply {
+                isAllCaps = false
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, 0)
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                stateListAnimator = null
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(6).toFloat()
+                    setColor(Color.rgb(38, 45, 56))
+                }
+                setOnClickListener {
+                    suggestionWords.getOrNull(index)?.let { applySuggestion(it) }
+                }
+            }
+        }
+        suggestionButtons.forEach { button ->
+            row.addView(button, LinearLayout.LayoutParams(0, dp(29), 1f).apply {
+                setMargins(dp(2), dp(1), dp(2), dp(1))
+            })
+        }
+        root.addView(row, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(31)
+        ))
+        renderSuggestionButtons()
+    }
+
+    private fun applySuggestion(value: String) {
+        val connection = currentInputConnection ?: return
+        if (currentWord.isNotBlank()) {
+            val count = currentWord.codePointCount(0, currentWord.length)
+            connection.deleteSurroundingTextInCodePoints(count, 0)
+            connection.commitText(value, 1)
+        } else {
+            connection.commitText("$value ", 1)
+        }
+        pendingSpellWord = ""
+        spellSuggestionsWord = ""
+        spellSuggestions = emptyList()
+        updateSuggestions()
+    }
+
+    private fun commitSpaceWithCorrection() {
+        val connection = currentInputConnection ?: return
+        val word = currentWord
+        if (word.isNotBlank() && isTextSuggestionAllowed()) {
+            val system = if (word == spellSuggestionsWord && spellLooksLikeTypo) spellSuggestions else emptyList()
+            val correction = LocalPredictionModel.correction(word, isEnglish, system)
+            if (correction != null && !correction.equals(word, ignoreCase = true)) {
+                connection.deleteSurroundingTextInCodePoints(word.codePointCount(0, word.length), 0)
+                connection.commitText(correction, 1)
+            }
+        }
+        connection.commitText(" ", 1)
+        pendingSpellWord = ""
+        spellSuggestionsWord = ""
+        spellSuggestions = emptyList()
+        spellLooksLikeTypo = false
+        updateSuggestions()
     }
 
     private fun buildKeyboard(): View {
@@ -54,6 +258,7 @@ class DeveloperKeyboardService : InputMethodService() {
             setBackgroundColor(Color.rgb(25, 28, 34))
         }
 
+        addSuggestionRow(root)
         if (numberMode) addWeightedKeyRow(root, numberRow, height = 32, symbolRow = true)
         primarySymbolRows.forEach { row -> addWeightedKeyRow(root, row, height = 32, symbolRow = true) }
         if (extraSymbols) {
@@ -204,7 +409,9 @@ class DeveloperKeyboardService : InputMethodService() {
                 isEnglish = !isEnglish
                 control = false
                 alt = false
+                openSpellCheckerSession()
                 setInputView(buildKeyboard())
+                updateSuggestions()
             }
             "123", "ABC" -> {
                 numberMode = !numberMode
@@ -218,7 +425,7 @@ class DeveloperKeyboardService : InputMethodService() {
             "Ctrl" -> { control = !control; setInputView(buildKeyboard()) }
             "Shift" -> { shift = !shift; setInputView(buildKeyboard()) }
             "Alt" -> { alt = !alt; setInputView(buildKeyboard()) }
-            "Space" -> { connection.commitText(" ", 1); clearOneShotModifiers() }
+            "Space" -> { commitSpaceWithCorrection(); clearOneShotModifiers() }
             "Tab" -> {
                 if (control || alt) sendModifiedKey(KeyEvent.KEYCODE_TAB)
                 else connection.commitText("    ", 1)
@@ -243,6 +450,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 } else {
                     val output = if (shift) (shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key) else key
                     connection.commitText(output, 1)
+                    updateSuggestions()
                 }
                 clearOneShotModifiers()
             }
