@@ -49,10 +49,6 @@ class DeveloperKeyboardService : InputMethodService() {
     private var translationSource = ""
     private var translationResult = ""
     private var translating = false
-    private var translatorMode = false
-    private var translationSource = ""
-    private var translationResult = ""
-    private var translating = false
     private var spellRequestSequence = 0
     private val pendingSpellWords = mutableMapOf<Int, String>()
     private var mouseCursorX = Float.NaN
