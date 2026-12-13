@@ -44,6 +44,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private var clipboardMode = false
     private lateinit var clipboardManager: ClipboardManager
     private lateinit var clipboardPrefs: SharedPreferences
+    private lateinit var personalLexicon: PersonalLexicon
     private val clipboardHistory = mutableListOf<String>()
     private val pinnedClips = linkedSetOf<String>()
     private var spellSession: SpellCheckerSession? = null
@@ -54,7 +55,8 @@ class DeveloperKeyboardService : InputMethodService() {
         override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
             val suggestions = if (results.isNotEmpty()) {
                 val info = results[0]
-                (0 until info.suggestionsCount).mapNotNull { info.getSuggestionAt(it) }
+                ((0 until info.suggestionsCount).mapNotNull { info.getSuggestionAt(it) } +
+                    personalLexicon.suggestions(activeSpellWord, if (isEnglish) "en" else "fa"))
                     .filter { it.isNotBlank() && !it.equals(activeSpellWord, ignoreCase = true) }
                     .distinct().take(3)
             } else emptyList()
@@ -89,6 +91,7 @@ class DeveloperKeyboardService : InputMethodService() {
         super.onCreate()
         clipboardManager = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboardPrefs = getSharedPreferences("keyboard_clipboard", MODE_PRIVATE)
+        personalLexicon = PersonalLexicon(getSharedPreferences("personal_lexicon", MODE_PRIVATE))
         loadClipboard()
         clipboardManager.addPrimaryClipChangedListener(clipboardListener)
         refreshSpellChecker()
@@ -312,7 +315,17 @@ class DeveloperKeyboardService : InputMethodService() {
             "Ctrl" -> { control = !control; setInputView(buildKeyboard()) }
             "Shift" -> { shift = !shift; setInputView(buildKeyboard()) }
             "Alt" -> { alt = !alt; setInputView(buildKeyboard()) }
-            "Space" -> { connection.commitText(" ", 1); clearOneShotModifiers() }
+            "Space" -> {
+                if (!isPasswordField()) {
+                    val before = connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+                    val word = before.takeLastWhile { it.isLetter() || it == '_' || it == '-' }
+                    personalLexicon.learn(word, if (isEnglish) "en" else "fa")
+                }
+                connection.commitText(" ", 1)
+                spellSuggestions = emptyList()
+                activeSpellWord = ""
+                clearOneShotModifiers()
+            }
             "Tab" -> {
                 if (control || alt) sendModifiedKey(KeyEvent.KEYCODE_TAB)
                 else connection.commitText("    ", 1)
@@ -520,8 +533,8 @@ class DeveloperKeyboardService : InputMethodService() {
         root.addView(header)
         val scroll = ScrollView(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        addClipboardSection(content, "موارد پین‌شده", pinnedClips.toList())
         addClipboardSection(content, "تاریخچه کپی", clipboardHistory.filter { it !in pinnedClips })
+        addClipboardSection(content, "موارد پین‌شده", pinnedClips.toList())
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
