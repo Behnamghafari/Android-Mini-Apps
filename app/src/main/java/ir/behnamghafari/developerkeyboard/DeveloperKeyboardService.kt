@@ -296,7 +296,15 @@ class DeveloperKeyboardService : InputMethodService() {
                 if (control && key.length == 1 && key[0].isLetter()) {
                     val letter = key[0].uppercaseChar()
                     val keyCode = KeyEvent.KEYCODE_A + (letter - 'A')
-                    sendModifiedKey(keyCode)
+                    val contextAction = when (letter) {
+                        'A' -> android.R.id.selectAll
+                        'C' -> android.R.id.copy
+                        'X' -> android.R.id.cut
+                        'V' -> android.R.id.paste
+                        else -> 0
+                    }
+                    val handled = contextAction != 0 && connection.performContextMenuAction(contextAction)
+                    if (!handled) sendModifiedKey(keyCode)
                 } else {
                     val output = if (shift) (shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key) else key
                     connection.commitText(output, 1)
