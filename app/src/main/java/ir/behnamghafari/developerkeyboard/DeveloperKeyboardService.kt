@@ -1,5 +1,6 @@
 package ir.behnamghafari.developerkeyboard
 
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
@@ -9,6 +10,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 
 class DeveloperKeyboardService : InputMethodService() {
@@ -20,14 +22,22 @@ class DeveloperKeyboardService : InputMethodService() {
     private var extraSymbols = false
 
     private val primarySymbols = listOf(
-        listOf("@", "#", "\\$", "%", "&", "-", "+", "(", ")", "/"),
-        listOf("*", "\"", "'", ":", ";", "!", "?", "_", "`", "\\")
+        "`", "~", "!", "@", "#", "$", "%", "^", "&", "*", "(", ")",
+        "-", "_", "=", "+", "[", "]", "{", "}", "\\", "|", ";", ":",
+        "'", "\"", ",", ".", "/", "?", "<", ">"
     )
-    private val extraSymbolRows = listOf(
-        listOf("{", "}", "[", "]", "<", ">", "=", "~", "^", "|"),
-        listOf("\\", "`", "€", "£", "¥", "¢", "§", "©", "®", "°")
+    private val secondarySymbols = listOf(
+        "€", "£", "¥", "¢", "§", "©", "®", "°", "±", "×", "÷",
+        "√", "∞", "≠", "≤", "≥", "→", "←", "•", "…"
     )
     private val numberRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+
+    private val shiftedSymbols = mapOf(
+        "`" to "~", "1" to "!", "2" to "@", "3" to "#", "4" to "$",
+        "5" to "%", "6" to "^", "7" to "&", "8" to "*", "9" to "(",
+        "0" to ")", "-" to "_", "=" to "+", "[" to "{", "]" to "}",
+        "\\" to "|", ";" to ":", "'" to "\"", "," to "<", "." to ">", "/" to "?"
+    )
 
     override fun onCreateInputView(): View = buildKeyboard()
 
@@ -42,43 +52,54 @@ class DeveloperKeyboardService : InputMethodService() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(2), dp(3), dp(2), dp(3))
-            setBackgroundColor(Color.rgb(27, 30, 36))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            setBackgroundColor(Color.rgb(25, 28, 34))
         }
 
-        val symbolRows = when {
-            extraSymbols -> extraSymbolRows
-            numberMode -> listOf(numberRow, primarySymbols[0])
-            else -> primarySymbols
-        }
-        symbolRows.forEach { addKeyRow(root, it, height = 40, symbol = true) }
+        if (numberMode) addScrollableKeyRow(root, numberRow, 34, 34, symbol = true)
+        val symbols = if (extraSymbols) secondarySymbols else primarySymbols
+        addScrollableKeyRow(root, symbols, 35, 36, symbol = true)
 
         val letterRows = if (isEnglish) listOf(
             listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
             listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
             listOf("z", "x", "c", "v", "b", "n", "m")
         ) else listOf(
-            listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج"),
+            listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "چ"),
             listOf("ش", "س", "ی", "ب", "ل", "ا", "ت", "ن", "م", "ک", "گ"),
             listOf("ظ", "ط", "ز", "ر", "ذ", "د", "پ", "و")
         )
         letterRows.forEach { row ->
-            addKeyRow(root, row.map { if (shift && isEnglish) it.uppercase() else it }, height = 43)
+            addWeightedKeyRow(
+                root,
+                row.map { if (shift && isEnglish) it.uppercase() else it },
+                height = 42
+            )
         }
 
-        addKeyRow(root, listOf("Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc"), height = 36, utility = true)
-        val modeLabel = if (numberMode || extraSymbols) "ABC" else "123"
-        val symbolLabel = if (extraSymbols) "123" else "#+="
-        addKeyRow(root, listOf(modeLabel, symbolLabel, "🌐", "Space", "⌫", "↵"), height = 43, bottom = true)
+        addScrollableKeyRow(
+            root,
+            listOf("Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+            height = 34,
+            keyWidth = 43,
+            utility = true
+        )
+
+        val numberLabel = if (numberMode) "ABC" else "123"
+        val symbolLabel = if (extraSymbols) "#?=" else "#+="
+        addWeightedKeyRow(
+            root,
+            listOf(numberLabel, symbolLabel, "🌐", "Space", "⌫", "↵"),
+            height = 42,
+            bottom = true
+        )
         return root
     }
 
-    private fun addKeyRow(
+    private fun addWeightedKeyRow(
         root: LinearLayout,
         keys: List<String>,
         height: Int,
-        symbol: Boolean = false,
-        utility: Boolean = false,
         bottom: Boolean = false
     ) {
         val row = LinearLayout(this).apply {
@@ -86,24 +107,57 @@ class DeveloperKeyboardService : InputMethodService() {
             gravity = Gravity.CENTER
         }
         keys.forEach { key ->
-            val button = createButton(key, symbol, utility, bottom)
-            val weight = when {
-                key == "Space" -> 2.6f
-                key in listOf("Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc") -> 1.15f
-                key in listOf("⌫", "↵", "🌐", "123", "ABC", "#+=", "=<") -> 1.25f
+            val weight = when (key) {
+                "Space" -> 2.4f
+                "Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc" -> 1.15f
+                "⌫", "↵", "🌐", "123", "ABC", "#+=", "#?=" -> 1.2f
                 else -> 1f
             }
-            row.addView(button, LinearLayout.LayoutParams(0, dp(height), weight).apply {
-                setMargins(dp(1), dp(2), dp(1), dp(2))
-            })
+            row.addView(
+                createButton(key, symbol = false, utility = false, bottom = bottom),
+                LinearLayout.LayoutParams(0, dp(height), weight).apply {
+                    setMargins(dp(1), dp(1), dp(1), dp(1))
+                }
+            )
         }
         root.addView(row, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(height + 4)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(height + 2)
+        ))
+    }
+
+    private fun addScrollableKeyRow(
+        root: LinearLayout,
+        keys: List<String>,
+        height: Int,
+        keyWidth: Int,
+        symbol: Boolean = false,
+        utility: Boolean = false
+    ) {
+        val scroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isFillViewport = false
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        keys.forEach { key ->
+            row.addView(
+                createButton(key, symbol, utility, bottom = false),
+                LinearLayout.LayoutParams(dp(keyWidth), dp(height)).apply {
+                    setMargins(dp(1), dp(1), dp(1), dp(1))
+                }
+            )
+        }
+        scroll.addView(row)
+        root.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(height + 3)
         ))
     }
 
     private fun createButton(key: String, symbol: Boolean, utility: Boolean, bottom: Boolean): Button {
-        val isModifier = key in listOf("Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc", "⌫", "↵", "🌐")
+        val isModifier = key in listOf("Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc", "⌫", "↵", "🌐", "←", "↑", "↓", "→")
         return Button(this).apply {
             text = when (key) {
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
@@ -114,11 +168,11 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             isAllCaps = false
             textSize = when {
-                symbol -> 17f
+                symbol -> 16f
                 bottom && key == "Space" -> 10f
                 utility -> 10f
                 key.length > 3 -> 10f
-                else -> 15f
+                else -> 14f
             }
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
@@ -127,11 +181,14 @@ class DeveloperKeyboardService : InputMethodService() {
             minimumWidth = 0
             minHeight = 0
             minimumHeight = 0
-            backgroundTintList = android.content.res.ColorStateList.valueOf(
+            insetTop = 0
+            insetBottom = 0
+            stateListAnimator = null
+            backgroundTintList = ColorStateList.valueOf(
                 when {
-                    isModifier -> Color.rgb(67, 78, 96)
-                    bottom && key in listOf("123", "ABC", "#+=") -> Color.rgb(78, 88, 108)
-                    else -> Color.rgb(52, 57, 67)
+                    isModifier -> Color.rgb(65, 77, 96)
+                    bottom && key in listOf("123", "ABC", "#+=", "#?=") -> Color.rgb(76, 91, 116)
+                    else -> Color.rgb(48, 54, 65)
                 }
             )
             setOnClickListener { handleKey(key) }
@@ -162,12 +219,10 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             "123", "ABC" -> {
                 numberMode = !numberMode
-                extraSymbols = false
                 setInputView(buildKeyboard())
             }
-            "#+=" -> {
+            "#+=", "#?=" -> {
                 extraSymbols = !extraSymbols
-                numberMode = false
                 setInputView(buildKeyboard())
             }
             "Ctrl" -> { control = !control; setInputView(buildKeyboard()) }
@@ -179,27 +234,42 @@ class DeveloperKeyboardService : InputMethodService() {
                 else connection.commitText("    ", 1)
                 clearOneShotModifiers()
             }
-            // Always send a literal Enter key. Never invoke the editor action or IME picker.
             "↵" -> { sendModifiedKey(KeyEvent.KEYCODE_ENTER); clearOneShotModifiers() }
             "⌫" -> {
-                if (control) connection.deleteSurroundingText(32, 0)
-                else connection.deleteSurroundingTextInCodePoints(1, 0)
+                if (control) deletePreviousWord() else connection.deleteSurroundingTextInCodePoints(1, 0)
                 clearOneShotModifiers()
             }
             "Home" -> { sendModifiedKey(KeyEvent.KEYCODE_MOVE_HOME); clearOneShotModifiers() }
             "End" -> { sendModifiedKey(KeyEvent.KEYCODE_MOVE_END); clearOneShotModifiers() }
             "Esc" -> { sendModifiedKey(KeyEvent.KEYCODE_ESCAPE); clearOneShotModifiers() }
+            "←" -> { sendModifiedKey(KeyEvent.KEYCODE_DPAD_LEFT); clearOneShotModifiers() }
+            "→" -> { sendModifiedKey(KeyEvent.KEYCODE_DPAD_RIGHT); clearOneShotModifiers() }
+            "↑" -> { sendModifiedKey(KeyEvent.KEYCODE_DPAD_UP); clearOneShotModifiers() }
+            "↓" -> { sendModifiedKey(KeyEvent.KEYCODE_DPAD_DOWN); clearOneShotModifiers() }
             else -> {
                 if (control && key.length == 1 && key[0].isLetter()) {
                     val keyCode = KeyEvent.keyCodeFromString("KEYCODE_${key.uppercase()}")
                     if (keyCode != KeyEvent.KEYCODE_UNKNOWN) sendModifiedKey(keyCode)
                 } else {
-                    val output = if (shift && key.length == 1 && isEnglish) key.uppercase() else key
+                    val output = if (shift) shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key else key
                     connection.commitText(output, 1)
                 }
                 clearOneShotModifiers()
             }
         }
+    }
+
+    private fun deletePreviousWord() {
+        val connection = currentInputConnection ?: return
+        val before = connection.getTextBeforeCursor(100, 0)?.toString()
+        if (before.isNullOrEmpty()) {
+            connection.deleteSurroundingTextInCodePoints(1, 0)
+            return
+        }
+        val trimmed = before.trimEnd()
+        val word = trimmed.takeLastWhile { !it.isWhitespace() }
+        val count = if (word.isEmpty()) before.length else before.length - trimmed.length + word.length
+        connection.deleteSurroundingText(count.coerceAtLeast(1), 0)
     }
 
     private fun clearOneShotModifiers() {
