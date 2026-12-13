@@ -2,9 +2,9 @@ name: Android CI
 
 on:
   push:
-    branches: [keyboard]
+    branches: [keyboard, keyboard-v1.1]
   pull_request:
-    branches: [keyboard]
+    branches: [keyboard, keyboard-v1.1]
   workflow_dispatch:
 
 permissions:
