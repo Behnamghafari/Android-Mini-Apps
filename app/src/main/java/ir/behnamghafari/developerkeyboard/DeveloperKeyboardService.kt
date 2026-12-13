@@ -20,15 +20,14 @@ class DeveloperKeyboardService : InputMethodService() {
     private var alt = false
     private var numberMode = false
     private var extraSymbols = false
-    private var secondarySymbolsMode = false
 
     // Two always-visible coding rows; the optional third row holds punctuation.
     private val primarySymbolRows = listOf(
         listOf("!", "@", "#", "\$", "%", "^", "&", "*", "(", ")"),
-        listOf("\\u0060", "~", "-", "_", "=", "+", "[", "]", "{", "}"),
+        listOf("`", "~", "-", "_", "=", "+", "[", "]", "{", "}"),
     )
-    private val extraSymbolRow = listOf("\\\\", "|", ";", ":", "'", "\"", ",", ".", "/", "?", "<", ">")
-    private val secondarySymbols = listOf("€", "£", "¥", "¢", "§", "©", "®", "°", "±", "×", "÷", "√", "∞", "≠", "≤", "≥", "→", "←", "•", "…")
+    private val extraSymbolRow = listOf("\\", "|", ";", ":", "'", "\"", ",", ".", "/", "?", "<", ">")
+
     private val numberRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
 
     private val shiftedSymbols = mapOf(
@@ -58,7 +57,7 @@ class DeveloperKeyboardService : InputMethodService() {
         if (numberMode) addWeightedKeyRow(root, numberRow, height = 32, symbolRow = true)
         primarySymbolRows.forEach { row -> addWeightedKeyRow(root, row, height = 32, symbolRow = true) }
         if (extraSymbols) {
-            val row = if (secondarySymbolsMode) secondarySymbols.take(12) else extraSymbolRow
+
             addWeightedKeyRow(root, row, height = 32, symbolRow = true)
         }
 
@@ -212,8 +211,8 @@ class DeveloperKeyboardService : InputMethodService() {
                 numberMode = !numberMode
                 setInputView(buildKeyboard())
             }
-            "#++=", "#?=" -> {
-                if (extraSymbols) secondarySymbolsMode = !secondarySymbolsMode
+            "#+=", "#?=" -> {
+
                 extraSymbols = !extraSymbols
                 setInputView(buildKeyboard())
             }
