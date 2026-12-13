@@ -1,8 +1,8 @@
 package ir.behnamghafari.developerkeyboard
 
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
 import android.view.Gravity
@@ -181,16 +181,17 @@ class DeveloperKeyboardService : InputMethodService() {
             minimumWidth = 0
             minHeight = 0
             minimumHeight = 0
-            insetTop = 0
-            insetBottom = 0
             stateListAnimator = null
-            backgroundTintList = ColorStateList.valueOf(
-                when {
-                    isModifier -> Color.rgb(65, 77, 96)
-                    bottom && key in listOf("123", "ABC", "#+=", "#?=") -> Color.rgb(76, 91, 116)
-                    else -> Color.rgb(48, 54, 65)
-                }
-            )
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(
+                    when {
+                        isModifier -> Color.rgb(65, 77, 96)
+                        bottom && key in listOf("123", "ABC", "#+=", "#?=") -> Color.rgb(76, 91, 116)
+                        else -> Color.rgb(48, 54, 65)
+                    }
+                )
+            }
             setOnClickListener { handleKey(key) }
         }
     }
@@ -251,7 +252,7 @@ class DeveloperKeyboardService : InputMethodService() {
                     val keyCode = KeyEvent.keyCodeFromString("KEYCODE_${key.uppercase()}")
                     if (keyCode != KeyEvent.KEYCODE_UNKNOWN) sendModifiedKey(keyCode)
                 } else {
-                    val output = if (shift) shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key else key
+                    val output = if (shift) (shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key) else key
                     connection.commitText(output, 1)
                 }
                 clearOneShotModifiers()
