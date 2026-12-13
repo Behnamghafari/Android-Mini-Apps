@@ -20,7 +20,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private var extraSymbols = false
 
     private val primarySymbols = listOf(
-        listOf("@", "#", "$", "%", "&", "-", "+", "(", ")", "/"),
+        listOf("@", "#", "\\$", "%", "&", "-", "+", "(", ")", "/"),
         listOf("*", "\"", "'", ":", ";", "!", "?", "_", "`", "\\")
     )
     private val extraSymbolRows = listOf(
