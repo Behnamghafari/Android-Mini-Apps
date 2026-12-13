@@ -32,7 +32,14 @@ class MouseAccessibilityService : AccessibilityService() {
 
     fun performClick(x: Float, y: Float) = dispatchTap(x, y, 65L)
 
-    fun performLongPress(x: Float, y: Float) = dispatchTap(x, y, 650L)
+    fun performLongPress(x: Float, y: Float) {
+        // A tiny segment makes this a sustained touch gesture rather than a zero-length tap.
+        val path = Path().apply { moveTo(x, y); lineTo(x + 0.1f, y + 0.1f) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 900L))
+            .build()
+        dispatchGesture(gesture, null, null)
+    }
 
     fun performDoubleClick(x: Float, y: Float) {
         val first = Path().apply { moveTo(x, y) }
@@ -45,9 +52,11 @@ class MouseAccessibilityService : AccessibilityService() {
     }
 
     fun performScroll(x: Float, y: Float, up: Boolean) {
-        val distance = 180f
-        val startY = if (up) y + distance else y - distance
-        val endY = if (up) y - distance else y + distance
+        // One tap should move the page by a modest amount, not a full-screen swipe.
+        val distance = 90f
+        val maxY = resources.displayMetrics.heightPixels.toFloat() - 2f
+        val startY = (if (up) y + distance else y - distance).coerceIn(2f, maxY)
+        val endY = (if (up) y - distance else y + distance).coerceIn(2f, maxY)
         val path = Path().apply {
             moveTo(x, startY.coerceAtLeast(2f))
             lineTo(x, endY.coerceAtLeast(2f))
