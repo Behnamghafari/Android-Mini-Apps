@@ -59,7 +59,7 @@ class DeveloperKeyboardService : InputMethodService() {
             } else emptyList()
             mainHandler.post {
                 spellSuggestions = suggestions
-                if (!mouseMode && !clipboardMode && window?.window?.isActive == true) {
+                if (!mouseMode && !clipboardMode) {
                     setInputView(buildKeyboard())
                 }
             }
@@ -423,10 +423,10 @@ class DeveloperKeyboardService : InputMethodService() {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
             "بازگشت" to { mouseMode = false; setInputView(buildKeyboard()) },
-            "کلیک" to { PointerAccessibilityService.instance?.click() },
-            "دابل" to { PointerAccessibilityService.instance?.doubleClick() },
-            "اسکرول ↑" to { PointerAccessibilityService.instance?.scroll(1) },
-            "اسکرول ↓" to { PointerAccessibilityService.instance?.scroll(-1) }
+            "کلیک" to { PointerAccessibilityService.instance?.click(); Unit },
+            "دابل" to { PointerAccessibilityService.instance?.doubleClick(); Unit },
+            "اسکرول ↑" to { PointerAccessibilityService.instance?.scroll(1); Unit },
+            "اسکرول ↓" to { PointerAccessibilityService.instance?.scroll(-1); Unit }
         ).forEach { (label, action) ->
             header.addView(actionButton(label, action), LinearLayout.LayoutParams(0, dp(38), 1f).apply {
                 setMargins(dp(2), dp(2), dp(2), dp(2))
