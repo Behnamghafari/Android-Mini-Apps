@@ -4,7 +4,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.content.ClipboardManager
-import android.app.AlertDialog
 import android.view.MotionEvent
 import android.widget.Toast
 import android.inputmethodservice.InputMethodService
@@ -33,6 +32,9 @@ class DeveloperKeyboardService : InputMethodService() {
     private var numberMode = false
     private var extraSymbols = false
     private var mouseMode = false
+    private var clipboardMode = false
+    private var mouseCursorX = Float.NaN
+    private var mouseCursorY = Float.NaN
     private val clipboardHistory = mutableListOf<String>()
     private val pinnedClipboard = linkedSetOf<String>()
 
@@ -295,7 +297,6 @@ class DeveloperKeyboardService : InputMethodService() {
     }
 
     private fun buildKeyboard(): View {
-        if (mouseMode) return buildMousePad()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.BOTTOM
@@ -304,6 +305,8 @@ class DeveloperKeyboardService : InputMethodService() {
         }
 
         addSuggestionRow(root)
+        if (mouseMode) addMousePad(root)
+        if (clipboardMode) addClipboardPanel(root)
         if (numberMode) addWeightedKeyRow(root, numberRow, height = 32, symbolRow = true)
         primarySymbolRows.forEach { row -> addWeightedKeyRow(root, row, height = 32, symbolRow = true) }
         if (extraSymbols) {
@@ -432,8 +435,8 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             setOnClickListener { handleKey(key) }
             if (key == "ا") setOnLongClickListener {
-                AlertDialog.Builder(this@DeveloperKeyboardService).setTitle("انتخاب الف")
-                    .setItems(arrayOf("آ", "ا")) { _, which -> currentInputConnection?.commitText(if (which == 0) "آ" else "ا", 1) }.show()
+                currentInputConnection?.commitText("آ", 1)
+                updateSuggestions()
                 true
             }
         }
@@ -455,10 +458,10 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun handleKey(key: String) {
         val connection = currentInputConnection ?: return
         when (key) {
-            "Mouse" -> { mouseMode = true; setInputView(buildKeyboard()) }
+            "Mouse" -> { mouseMode = !mouseMode; setInputView(buildKeyboard()) }
             "Undo" -> { sendShortcut(KeyEvent.KEYCODE_Z); clearOneShotModifiers() }
             "Redo" -> { sendShortcut(KeyEvent.KEYCODE_Y); clearOneShotModifiers() }
-            "Clipboard" -> showClipboard()
+            "Clipboard" -> { clipboardMode = !clipboardMode; setInputView(buildKeyboard()) }
             "🌐" -> {
                 isEnglish = !isEnglish
                 control = false
@@ -536,57 +539,95 @@ class DeveloperKeyboardService : InputMethodService() {
             .putString("history", h.toString()).putString("pinned", p.toString()).apply()
     }
 
-    private fun showClipboard() {
-        val items = (pinnedClipboard.toList() + clipboardHistory.filterNot { it in pinnedClipboard }).take(30)
-        val labels = if (items.isEmpty()) arrayOf("کلیپ‌بورد خالی است") else items.map { it.replace("\n", " ").take(70) }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("کلیپ‌بورد")
-            .setItems(labels) { _, i -> items.getOrNull(i)?.let { currentInputConnection?.commitText(it, 1) } }
-            .setPositiveButton("پین متن فعلی") { _, _ ->
-                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                val value = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-                if (value.isNotBlank()) { pinnedClipboard.add(value); saveClipboardData() }
-            }
-            .setNeutralButton("حذف پین‌ها") { _, _ -> pinnedClipboard.clear(); saveClipboardData() }
-            .setNegativeButton("بستن", null).show()
+    private fun addClipboardPanel(root: LinearLayout) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(3), dp(4), dp(3))
+            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.rgb(34, 40, 50)) }
+        }
+        panel.addView(android.widget.TextView(this).apply {
+            text = "کلیپ‌بورد · برای درج، متن را لمس کن"
+            setTextColor(Color.WHITE); textSize = 11f; gravity = Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(-1, dp(22)))
+        val items = (pinnedClipboard.toList() + clipboardHistory.filterNot { it in pinnedClipboard }).take(3)
+        if (items.isEmpty()) {
+            panel.addView(android.widget.TextView(this).apply {
+                text = "هنوز متنی ذخیره نشده"; setTextColor(Color.LTGRAY); textSize = 11f; gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(-1, dp(30)))
+        } else items.forEach { item ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(Button(this).apply {
+                text = item.replace("\\n", " ").take(42); isAllCaps = false; textSize = 10f
+                setTextColor(Color.WHITE); setPadding(dp(4),0,dp(4),0); minHeight=0; minimumHeight=0
+                background = GradientDrawable().apply { cornerRadius=dp(5).toFloat(); setColor(Color.rgb(48,54,65)) }
+                setOnClickListener {
+                    currentInputConnection?.commitText(item, 1)
+                    clipboardMode = false
+                    setInputView(buildKeyboard())
+                }
+            }, LinearLayout.LayoutParams(0, dp(27), 1f).apply { setMargins(dp(1),dp(1),dp(1),dp(1)) })
+            row.addView(Button(this).apply {
+                text = if (item in pinnedClipboard) "📌" else "پین"
+                isAllCaps=false; textSize=9f; setTextColor(Color.WHITE); minWidth=0; minimumWidth=0
+                minHeight=0; minimumHeight=0; setPadding(0,0,0,0)
+                background=GradientDrawable().apply { cornerRadius=dp(5).toFloat(); setColor(Color.rgb(65,77,96)) }
+                setOnClickListener {
+                    if (item in pinnedClipboard) pinnedClipboard.remove(item) else pinnedClipboard.add(item)
+                    saveClipboardData()
+                    setInputView(buildKeyboard())
+                }
+            }, LinearLayout.LayoutParams(dp(48),dp(27)).apply { setMargins(dp(1),dp(1),dp(1),dp(1)) })
+            panel.addView(row)
+        }
+        val actions = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        actions.addView(Button(this).apply {
+            text="حذف پین‌ها"; isAllCaps=false; textSize=9f; minHeight=0; minimumHeight=0; setPadding(0,0,0,0)
+            setOnClickListener { pinnedClipboard.clear(); saveClipboardData(); setInputView(buildKeyboard()) }
+        }, LinearLayout.LayoutParams(0,dp(25),1f))
+        actions.addView(Button(this).apply {
+            text="بستن"; isAllCaps=false; textSize=9f; minHeight=0; minimumHeight=0; setPadding(0,0,0,0)
+            setOnClickListener { clipboardMode=false; setInputView(buildKeyboard()) }
+        }, LinearLayout.LayoutParams(0,dp(25),1f))
+        panel.addView(actions)
+        root.addView(panel, LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0,dp(2),0,dp(3)) })
     }
 
-    private fun buildMousePad(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setPadding(dp(10), dp(8), dp(10), dp(8)); setBackgroundColor(Color.rgb(25, 28, 34))
+    private fun addMousePad(root: LinearLayout) {
+        val panel = LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(5),dp(2),dp(5),dp(3))
+            background=GradientDrawable().apply { cornerRadius=dp(8).toFloat(); setColor(Color.rgb(34,40,50)) }
         }
-        root.addView(android.widget.TextView(this).apply {
-            text = "موس · روی سطح بکشید و برای کلیک ضربه بزنید"
-            setTextColor(Color.WHITE); gravity = Gravity.CENTER; textSize = 13f
-        }, LinearLayout.LayoutParams(-1, dp(36)))
-        val surface = View(this).apply {
-            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.rgb(47, 56, 70)) }
+        panel.addView(android.widget.TextView(this).apply {
+            text="موس · حرکت نسبی با کشیدن انگشت، کلیک با ضربه"
+            setTextColor(Color.WHITE); gravity=Gravity.CENTER; textSize=10f
+        }, LinearLayout.LayoutParams(-1,dp(20)))
+        val surface=View(this).apply {
+            background=GradientDrawable().apply { cornerRadius=dp(7).toFloat(); setColor(Color.rgb(47,56,70)) }
         }
-        var sx = 0f; var sy = 0f; var ex = 0f; var ey = 0f; var moved = false
-        surface.setOnTouchListener { v, e ->
-            when (e.action) {
+        var sx=0f; var sy=0f; var ex=0f; var ey=0f; var moved=false
+        surface.setOnTouchListener { _, e ->
+            when(e.action) {
                 MotionEvent.ACTION_DOWN -> { sx=e.x; sy=e.y; ex=e.x; ey=e.y; moved=false; true }
-                MotionEvent.ACTION_MOVE -> { ex=e.x; ey=e.y; if (kotlin.math.abs(ex-sx)+kotlin.math.abs(ey-sy)>dp(12)) moved=true; true }
+                MotionEvent.ACTION_MOVE -> { ex=e.x; ey=e.y; if(kotlin.math.abs(ex-sx)+kotlin.math.abs(ey-sy)>dp(5)) moved=true; true }
                 MotionEvent.ACTION_UP -> {
-                    val service = MouseAccessibilityService.instance
-                    if (service == null) Toast.makeText(this, "سرویس موس را در تنظیمات دسترس‌پذیری فعال کنید", Toast.LENGTH_LONG).show()
+                    val service=MouseAccessibilityService.instance
+                    if(service==null) Toast.makeText(this,"سرویس موس را در تنظیمات دسترس‌پذیری فعال کنید",Toast.LENGTH_LONG).show()
                     else {
                         val dm=resources.displayMetrics
-                        val x1=(sx/v.width*dm.widthPixels).coerceIn(2f, dm.widthPixels-2f)
-                        val y1=(sy/v.height*(dm.heightPixels*0.72f)).coerceIn(2f, dm.heightPixels-2f)
-                        val x2=(ex/v.width*dm.widthPixels).coerceIn(2f, dm.widthPixels-2f)
-                        val y2=(ey/v.height*(dm.heightPixels*0.72f)).coerceIn(2f, dm.heightPixels-2f)
-                        service.performPointerGesture(x1,y1,x2,y2,moved)
+                        if(mouseCursorX.isNaN() || mouseCursorY.isNaN()) { mouseCursorX=dm.widthPixels/2f; mouseCursorY=dm.heightPixels/2f }
+                        val x1=mouseCursorX; val y1=mouseCursorY
+                        val x2=(x1+(ex-sx)*2.4f).coerceIn(2f,dm.widthPixels-2f)
+                        val y2=(y1+(ey-sy)*2.4f).coerceIn(2f,dm.heightPixels-2f)
+                        if(moved) { mouseCursorX=x2; mouseCursorY=y2 }
+                        service.performPointerGesture(x1,y1,mouseCursorX,mouseCursorY,moved)
                     }
                     true
                 }
                 else -> true
             }
         }
-        root.addView(surface, LinearLayout.LayoutParams(-1,0,1f).apply { setMargins(dp(4),dp(5),dp(4),dp(5)) })
-        root.addView(Button(this).apply { text="بازگشت به کیبورد"; setOnClickListener { mouseMode=false; setInputView(buildKeyboard()) } },
-            LinearLayout.LayoutParams(-1,dp(42)))
-        return root
+        panel.addView(surface,LinearLayout.LayoutParams(-1,dp(58)).apply { setMargins(dp(3),dp(1),dp(3),dp(1)) })
+        root.addView(panel,LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0,dp(2),0,dp(3)) })
     }
 
     private fun deletePreviousWord() {
