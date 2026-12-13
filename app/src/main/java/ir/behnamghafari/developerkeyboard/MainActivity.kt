@@ -27,7 +27,7 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
         })
         content.addView(Button(this).apply {
-            text = "فعال‌سازی موس شناور"
+            text = "فعال‌سازی موس کیبورد"
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         })
         content.addView(Button(this).apply {
