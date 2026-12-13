@@ -27,6 +27,10 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
         })
         content.addView(Button(this).apply {
+            text = "فعال‌سازی موس شناور"
+            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        })
+        content.addView(Button(this).apply {
             text = "۲. انتخاب کیبورد"
             setOnClickListener {
                 (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
