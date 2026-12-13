@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [keyboard, keyboard-v1.1]
+    branches: [keyboard, keyboard-v1.1, keyboard-v1.2]
   pull_request:
     branches: [keyboard, keyboard-v1.1]
   workflow_dispatch:
@@ -25,6 +25,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Run unit tests
+        run: gradle --no-daemon testDebugUnitTest
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload debug APK
