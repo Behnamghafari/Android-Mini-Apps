@@ -159,7 +159,7 @@ class DeveloperKeyboardService : InputMethodService() {
             spellSuggestionsWord = ""
             spellSuggestions = emptyList()
             spellLooksLikeTypo = false
-            spellCheckerSession?.requestSuggestions(TextInfo(currentWord), 5, false)
+            spellCheckerSession?.getSuggestions(TextInfo(currentWord), 5, false)
         } else if (currentWord.isBlank()) {
             pendingSpellWord = ""
             spellSuggestionsWord = ""
