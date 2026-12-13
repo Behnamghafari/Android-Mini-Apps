@@ -42,6 +42,8 @@ class DeveloperKeyboardService : InputMethodService() {
     private var extraSymbols = false
     private var mouseMode = false
     private var clipboardMode = false
+    private var mouseCursorX = Float.NaN
+    private var mouseCursorY = Float.NaN
     private lateinit var clipboardManager: ClipboardManager
     private lateinit var clipboardPrefs: SharedPreferences
     private lateinit var personalLexicon: PersonalLexicon
