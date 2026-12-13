@@ -42,6 +42,12 @@ class DeveloperKeyboardService : InputMethodService() {
     private var extraSymbols = false
     private var mouseMode = false
     private var clipboardMode = false
+    private var translatorMode = false
+    private var translationSource = ""
+    private var translationResult = ""
+    private var translating = false
+    private var spellRequestSequence = 0
+    private val pendingSpellWords = mutableMapOf<Int, String>()
     private var mouseCursorX = Float.NaN
     private var mouseCursorY = Float.NaN
     private lateinit var clipboardManager: ClipboardManager
@@ -55,19 +61,21 @@ class DeveloperKeyboardService : InputMethodService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val spellListener = object : SpellCheckerSessionListener {
         override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
-            val systemSuggestions = if (results.isNotEmpty()) {
-                val info = results[0]
-                (0 until info.suggestionsCount).mapNotNull { info.getSuggestionAt(it) }
-            } else emptyList()
-            val learnedSuggestions = personalLexicon.suggestions(activeSpellWord, if (isEnglish) "en" else "fa")
+            if (results.isEmpty()) return
+            val info = results[0]
+            val requestedWord = pendingSpellWords.remove(info.sequence) ?: return
+            val systemSuggestions = (0 until info.suggestionsCount).mapNotNull { info.getSuggestionAt(it) }
+            val learnedSuggestions = personalLexicon.suggestions(requestedWord, if (isEnglish) "en" else "fa")
             val suggestions = (systemSuggestions + learnedSuggestions)
-                .filter { it.isNotBlank() && !it.equals(activeSpellWord, ignoreCase = true) }
+                .filter { it.isNotBlank() && !it.equals(requestedWord, ignoreCase = true) }
                 .distinct().take(3)
             mainHandler.post {
+                if (requestedWord != activeSpellWord || mouseMode || clipboardMode || translatorMode) return@post
+                val current = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+                    .takeLastWhile { it.isLetter() }
+                if (!current.equals(requestedWord, ignoreCase = true)) return@post
                 spellSuggestions = suggestions
-                if (!mouseMode && !clipboardMode) {
-                    setInputView(buildKeyboard())
-                }
+                setInputView(buildKeyboard())
             }
         }
         override fun onGetSentenceSuggestions(results: Array<android.view.textservice.SentenceSuggestionsInfo>) = Unit
@@ -361,8 +369,7 @@ class DeveloperKeyboardService : InputMethodService() {
                     personalLexicon.learn(word, if (isEnglish) "en" else "fa")
                 }
                 connection.commitText(" ", 1)
-                spellSuggestions = emptyList()
-                activeSpellWord = ""
+                clearSpellSuggestions()
                 clearOneShotModifiers()
             }
             "Tab" -> {
@@ -432,6 +439,8 @@ class DeveloperKeyboardService : InputMethodService() {
         spellSession = null
         spellSuggestions = emptyList()
         activeSpellWord = ""
+        pendingSpellWords.clear()
+        spellRequestSequence++
         try {
             val manager = getSystemService(TEXT_SERVICES_MANAGER_SERVICE) as TextServicesManager
             val locale = if (isEnglish) Locale.ENGLISH else Locale("fa")
@@ -449,24 +458,17 @@ class DeveloperKeyboardService : InputMethodService() {
         val connection = currentInputConnection ?: return
         val before = connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
         val word = before.takeLastWhile { it.isLetter() }
-        if (word.length < 2) {
-            if (spellSuggestions.isNotEmpty()) {
-                spellSuggestions = emptyList()
-                activeSpellWord = ""
-            }
-            return
-        }
+        if (word.length < 2) { clearSpellSuggestions(); return }
         if (word == activeSpellWord) return
         activeSpellWord = word
         spellSuggestions = personalLexicon.suggestions(word, if (isEnglish) "en" else "fa")
-        if (spellSuggestions.isNotEmpty() && !mouseMode && !clipboardMode) {
-            setInputView(buildKeyboard())
-        }
+        if (!mouseMode && !clipboardMode && !translatorMode) setInputView(buildKeyboard())
+        val sequence = ++spellRequestSequence
+        pendingSpellWords[sequence] = word
+        pendingSpellWords.keys.filter { it < sequence - 8 }.forEach { pendingSpellWords.remove(it) }
         try {
-            spellSession?.getSuggestions(TextInfo(word), 3)
-        } catch (_: Exception) {
-            if (spellSuggestions.isEmpty()) spellSuggestions = emptyList()
-        }
+            spellSession?.getSuggestions(TextInfo(word, 0, sequence), 3)
+        } catch (_: Exception) { pendingSpellWords.remove(sequence) }
     }
 
     private fun addSuggestionRow(root: LinearLayout) {
@@ -660,6 +662,14 @@ class DeveloperKeyboardService : InputMethodService() {
         val word = trimmed.takeLastWhile { !it.isWhitespace() }
         val count = if (word.isEmpty()) before.length else before.length - trimmed.length + word.length
         connection.deleteSurroundingText(count.coerceAtLeast(1), 0)
+    }
+
+    private fun clearSpellSuggestions() {
+        val hadSuggestions = spellSuggestions.isNotEmpty()
+        spellSuggestions = emptyList()
+        activeSpellWord = ""
+        pendingSpellWords.clear()
+        if (hadSuggestions && !mouseMode && !clipboardMode && !translatorMode) setInputView(buildKeyboard())
     }
 
     private fun clearOneShotModifiers() {
