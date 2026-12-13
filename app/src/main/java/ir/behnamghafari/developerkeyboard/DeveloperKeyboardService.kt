@@ -277,7 +277,6 @@ class DeveloperKeyboardService : InputMethodService() {
             "Redo" -> { sendShortcut(KeyEvent.KEYCODE_Y); clearOneShotModifiers() }
             "Mouse" -> {
                 clipboardMode = false
-                mouseMode = true
                 mouseMode = !mouseMode
                 if (mouseMode && MouseAccessibilityService.instance == null) {
                     Toast.makeText(this, "برای استفاده از موس، سرویس دسترس‌پذیری کیبورد را فعال کن.", Toast.LENGTH_LONG).show()
