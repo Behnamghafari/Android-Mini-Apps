@@ -20,16 +20,15 @@ class DeveloperKeyboardService : InputMethodService() {
     private var alt = false
     private var numberMode = false
     private var extraSymbols = false
+    private var secondarySymbolsMode = false
 
-    private val primarySymbols = listOf(
-        "`", "~", "!", "@", "#", "$", "%", "^", "&", "*", "(", ")",
-        "-", "_", "=", "+", "[", "]", "{", "}", "\\", "|", ";", ":",
-        "'", "\"", ",", ".", "/", "?", "<", ">"
+    // Two always-visible coding rows; the optional third row holds punctuation.
+    private val primarySymbolRows = listOf(
+        listOf("!", "@", "#", "\$", "%", "^", "&", "*", "(", ")"),
+        listOf("\\u0060", "~", "-", "_", "=", "+", "[", "]", "{", "}"),
     )
-    private val secondarySymbols = listOf(
-        "€", "£", "¥", "¢", "§", "©", "®", "°", "±", "×", "÷",
-        "√", "∞", "≠", "≤", "≥", "→", "←", "•", "…"
-    )
+    private val extraSymbolRow = listOf("\\\\", "|", ";", ":", "'", "\"", ",", ".", "/", "?", "<", ">")
+    private val secondarySymbols = listOf("€", "£", "¥", "¢", "§", "©", "®", "°", "±", "×", "÷", "√", "∞", "≠", "≤", "≥", "→", "←", "•", "…")
     private val numberRow = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
 
     private val shiftedSymbols = mapOf(
@@ -51,14 +50,17 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun buildKeyboard(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(3), dp(3), dp(3), dp(3))
+            gravity = Gravity.BOTTOM
+            setPadding(dp(7), dp(2), dp(7), 0)
             setBackgroundColor(Color.rgb(25, 28, 34))
         }
 
-        if (numberMode) addScrollableKeyRow(root, numberRow, 34, 34, symbol = true)
-        val symbols = if (extraSymbols) secondarySymbols else primarySymbols
-        addScrollableKeyRow(root, symbols, 35, 36, symbol = true)
+        if (numberMode) addWeightedKeyRow(root, numberRow, height = 32, symbolRow = true)
+        primarySymbolRows.forEach { row -> addWeightedKeyRow(root, row, height = 32, symbolRow = true) }
+        if (extraSymbols) {
+            val row = if (secondarySymbolsMode) secondarySymbols.take(12) else extraSymbolRow
+            addWeightedKeyRow(root, row, height = 32, symbolRow = true)
+        }
 
         val letterRows = if (isEnglish) listOf(
             listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
@@ -69,38 +71,25 @@ class DeveloperKeyboardService : InputMethodService() {
             listOf("ش", "س", "ی", "ب", "ل", "ا", "ت", "ن", "م", "ک", "گ"),
             listOf("ظ", "ط", "ز", "ر", "ذ", "د", "پ", "و")
         )
-        letterRows.forEach { row ->
-            addWeightedKeyRow(
-                root,
-                row.map { if (shift && isEnglish) it.uppercase() else it },
-                height = 42
-            )
-        }
+        letterRows.forEach { row -> addWeightedKeyRow(root, row.map { if (shift && isEnglish) it.uppercase() else it }, height = 40) }
 
-        addScrollableKeyRow(
-            root,
-            listOf("Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
-            height = 34,
-            keyWidth = 43,
-            utility = true
-        )
+        addScrollableKeyRow(root, listOf("Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+            height = 32, keyWidth = 41, utility = true)
 
         val numberLabel = if (numberMode) "ABC" else "123"
         val symbolLabel = if (extraSymbols) "#?=" else "#+="
-        addWeightedKeyRow(
-            root,
-            listOf(numberLabel, symbolLabel, "🌐", "Space", "⌫", "↵"),
-            height = 42,
-            bottom = true
-        )
+        addWeightedKeyRow(root, listOf(numberLabel, symbolLabel, "🌐", "Space", "↵", "⌫"), height = 40, bottom = true)
+
+        // Lift app keys above Android's IME switcher and hide-keyboard controls.
+        root.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
         return root
     }
-
     private fun addWeightedKeyRow(
         root: LinearLayout,
         keys: List<String>,
         height: Int,
-        bottom: Boolean = false
+        bottom: Boolean = false,
+        symbolRow: Boolean = false
     ) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -108,13 +97,13 @@ class DeveloperKeyboardService : InputMethodService() {
         }
         keys.forEach { key ->
             val weight = when (key) {
-                "Space" -> 2.4f
-                "Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc" -> 1.15f
-                "⌫", "↵", "🌐", "123", "ABC", "#+=", "#?=" -> 1.2f
+                "Space" -> 1.8f
+                "Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc" -> 1.1f
+                "⌫", "↵", "🌐", "123", "ABC", "#+=", "#?=" -> 1.15f
                 else -> 1f
             }
             row.addView(
-                createButton(key, symbol = false, utility = false, bottom = bottom),
+                createButton(key, symbol = symbolRow, utility = false, bottom = bottom),
                 LinearLayout.LayoutParams(0, dp(height), weight).apply {
                     setMargins(dp(1), dp(1), dp(1), dp(1))
                 }
@@ -163,13 +152,14 @@ class DeveloperKeyboardService : InputMethodService() {
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
                 "Shift" -> if (shift) "SHIFT" else "Shift"
                 "Alt" -> if (alt) "ALT" else "Alt"
-                "Space" -> "فارسی / English"
+                "Space" -> "فاصله"
                 else -> key
             }
             isAllCaps = false
             textSize = when {
-                symbol -> 16f
-                bottom && key == "Space" -> 10f
+                bottom && key == "Space" -> 11f
+                symbol && key.length > 1 -> 13f
+                symbol -> 15f
                 utility -> 10f
                 key.length > 3 -> 10f
                 else -> 14f
@@ -222,7 +212,8 @@ class DeveloperKeyboardService : InputMethodService() {
                 numberMode = !numberMode
                 setInputView(buildKeyboard())
             }
-            "#+=", "#?=" -> {
+            "#++=", "#?=" -> {
+                if (extraSymbols) secondarySymbolsMode = !secondarySymbolsMode
                 extraSymbols = !extraSymbols
                 setInputView(buildKeyboard())
             }
