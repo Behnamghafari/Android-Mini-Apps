@@ -47,6 +47,8 @@ class DeveloperKeyboardService : InputMethodService() {
     private var clipboardMode = false
     private var translatorMode = false
     private var translationSource = ""
+    private var translationSourceWasSelected = false
+    private var translationReplaceLength = 0
     private var translationResult = ""
     private var translating = false
     private var spellRequestSequence = 0
@@ -361,7 +363,9 @@ class DeveloperKeyboardService : InputMethodService() {
                 translatorMode = true
                 val selected = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
                 val before = currentInputConnection?.getTextBeforeCursor(160, 0)?.toString().orEmpty()
-                translationSource = selected.ifBlank { before.trim().takeLast(160) }
+                translationSourceWasSelected = selected.isNotBlank()
+                translationSource = if (translationSourceWasSelected) selected else before.trimEnd().takeLast(160)
+                translationReplaceLength = if (translationSourceWasSelected) 0 else translationSource.length
                 translationResult = ""
                 translating = false
                 spellSuggestions = emptyList()
@@ -602,8 +606,8 @@ class DeveloperKeyboardService : InputMethodService() {
         addMouseAction("کلیک") { svc, x, y -> svc.performClick(x, y) }
         addMouseAction("دابل کلیک") { svc, x, y -> svc.performDoubleClick(x, y) }
         addMouseAction("نگه‌دار") { svc, x, y -> svc.performLongPress(x, y) }
-        addMouseAction("↑") { svc, x, y -> svc.performScroll(x, y, true) }
-        addMouseAction("↓") { svc, x, y -> svc.performScroll(x, y, false) }
+        addMouseAction("اسکرول ↑") { svc, x, y -> svc.performScroll(x, y, true) }
+        addMouseAction("اسکرول ↓") { svc, x, y -> svc.performScroll(x, y, false) }
         panel.addView(controls, LinearLayout.LayoutParams(-1, dp(34)))
         root.addView(panel, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(2), 0, dp(3)) })
     }
@@ -640,8 +644,22 @@ class DeveloperKeyboardService : InputMethodService() {
         }, LinearLayout.LayoutParams(0, dp(38), 2f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
         actions.addView(actionButton("درج") {
             if (translationResult.isNotBlank() && !translationResult.startsWith("خطا:")) {
-                currentInputConnection?.commitText(translationResult, 1)
-                translatorMode = false; setInputView(buildKeyboard())
+                currentInputConnection?.let { connection ->
+                    connection.beginBatchEdit()
+                    try {
+                        if (!translationSourceWasSelected && translationReplaceLength > 0) {
+                            connection.deleteSurroundingText(translationReplaceLength, 0)
+                        }
+                        connection.commitText(translationResult, 1)
+                    } finally {
+                        connection.endBatchEdit()
+                    }
+                }
+                translationSource = ""
+                translationSourceWasSelected = false
+                translationReplaceLength = 0
+                translatorMode = false
+                setInputView(buildKeyboard())
             }
         }, LinearLayout.LayoutParams(0, dp(38), 0.8f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
         actions.addView(actionButton("کپی") {
