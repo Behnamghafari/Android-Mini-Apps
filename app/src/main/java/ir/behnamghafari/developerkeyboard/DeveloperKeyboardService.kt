@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.text.InputType
 import android.view.textservice.SpellCheckerSession
 import android.view.textservice.SpellCheckerSession.SpellCheckerSessionListener
 import android.view.textservice.SuggestionsInfo
@@ -356,6 +357,20 @@ class DeveloperKeyboardService : InputMethodService() {
 
 
 
+
+    private fun isPasswordField(): Boolean {
+        val inputType = currentInputEditorInfo?.inputType ?: return false
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        return (inputClass == InputType.TYPE_CLASS_TEXT &&
+            variation in setOf(
+                InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+                InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            )) || (inputClass == InputType.TYPE_CLASS_NUMBER &&
+            variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+    }
+
     private fun refreshSpellChecker() {
         spellSession?.close()
         spellSession = null
@@ -371,6 +386,10 @@ class DeveloperKeyboardService : InputMethodService() {
     }
 
     private fun requestSpellCheck() {
+        if (isPasswordField()) {
+            spellSuggestions = emptyList()
+            return
+        }
         val connection = currentInputConnection ?: return
         val before = connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
         val word = before.takeLastWhile { it.isLetter() }
@@ -563,6 +582,7 @@ class DeveloperKeyboardService : InputMethodService() {
         }
 
     private fun captureClipboard() {
+        if (isPasswordField()) return
         try {
             val clip = clipboardManager.primaryClip ?: return
             if (clip.itemCount == 0) return
