@@ -4,7 +4,7 @@ on:
   push:
     branches: [keyboard, keyboard-v1.1, keyboard-v1.2]
   pull_request:
-    branches: [keyboard, keyboard-v1.1]
+    branches: [keyboard, keyboard-v1.1, keyboard-v1.2]
   workflow_dispatch:
 
 permissions:
