@@ -502,40 +502,69 @@ class DeveloperKeyboardService : InputMethodService() {
 
     private fun addMousePad(root: LinearLayout) {
         val panel = LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL; setPadding(dp(5),dp(2),dp(5),dp(3))
-            background=GradientDrawable().apply { cornerRadius=dp(8).toFloat(); setColor(Color.rgb(34,40,50)) }
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(5), dp(2), dp(5), dp(3))
+            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.rgb(34, 40, 50)) }
         }
-        panel.addView(android.widget.TextView(this).apply {
-            text="موس · حرکت نسبی با کشیدن انگشت، کلیک با ضربه"
-            setTextColor(Color.WHITE); gravity=Gravity.CENTER; textSize=10f
-        }, LinearLayout.LayoutParams(-1,dp(20)))
-        val surface=View(this).apply {
-            background=GradientDrawable().apply { cornerRadius=dp(7).toFloat(); setColor(Color.rgb(47,56,70)) }
+        panel.addView(TextView(this).apply {
+            text = "موس · انگشت را چپ و راست بکش تا نشانگر بین حروف حرکت کند"
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER; textSize = 10f
+        }, LinearLayout.LayoutParams(-1, dp(20)))
+        val surface = View(this).apply {
+            background = GradientDrawable().apply { cornerRadius = dp(7).toFloat(); setColor(Color.rgb(47, 56, 70)) }
+            contentDescription = "سطح حرکت موس؛ کشیدن برای جابه‌جایی نشانگر و ضربه برای کلیک"
         }
-        var sx=0f; var sy=0f; var ex=0f; var ey=0f; var moved=false
+        var sx = 0f; var sy = 0f; var ex = 0f; var ey = 0f; var moved = false
         surface.setOnTouchListener { _, e ->
-            when(e.action) {
+            when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { sx=e.x; sy=e.y; ex=e.x; ey=e.y; moved=false; true }
-                MotionEvent.ACTION_MOVE -> { ex=e.x; ey=e.y; if(kotlin.math.abs(ex-sx)+kotlin.math.abs(ey-sy)>dp(5)) moved=true; true }
+                MotionEvent.ACTION_MOVE -> {
+                    ex=e.x; ey=e.y
+                    if (kotlin.math.abs(ex-sx)+kotlin.math.abs(ey-sy)>dp(5)) moved=true
+                    true
+                }
                 MotionEvent.ACTION_UP -> {
-                    val service=MouseAccessibilityService.instance
-                    if(service==null) Toast.makeText(this,"سرویس موس را در تنظیمات دسترس‌پذیری فعال کنید",Toast.LENGTH_LONG).show()
+                    val service = MouseAccessibilityService.instance
+                    if (service == null) Toast.makeText(this, "سرویس موس را در تنظیمات دسترس‌پذیری فعال کن.", Toast.LENGTH_LONG).show()
                     else {
-                        val dm=resources.displayMetrics
-                        if(mouseCursorX.isNaN() || mouseCursorY.isNaN()) { mouseCursorX=dm.widthPixels/2f; mouseCursorY=dm.heightPixels/2f }
-                        val x1=mouseCursorX; val y1=mouseCursorY
-                        val x2=(x1+(ex-sx)*2.4f).coerceIn(2f,dm.widthPixels-2f)
-                        val y2=(y1+(ey-sy)*2.4f).coerceIn(2f,dm.heightPixels-2f)
-                        if(moved) { mouseCursorX=x2; mouseCursorY=y2 }
-                        service.performPointerGesture(x1,y1,mouseCursorX,mouseCursorY,moved)
+                        val dm = resources.displayMetrics
+                        if (mouseCursorX.isNaN() || mouseCursorY.isNaN()) {
+                            mouseCursorX = dm.widthPixels / 2f; mouseCursorY = dm.heightPixels / 2f
+                        }
+                        val x1 = mouseCursorX; val y1 = mouseCursorY
+                        val x2 = (x1 + (ex-sx)*2.4f).coerceIn(2f, dm.widthPixels-2f)
+                        val y2 = (y1 + (ey-sy)*2.4f).coerceIn(2f, dm.heightPixels-2f)
+                        if (moved) { mouseCursorX=x2; mouseCursorY=y2 }
+                        service.performPointerGesture(x1, y1, mouseCursorX, mouseCursorY, moved)
                     }
                     true
                 }
+                MotionEvent.ACTION_CANCEL -> true
                 else -> true
             }
         }
-        panel.addView(surface,LinearLayout.LayoutParams(-1,dp(58)).apply { setMargins(dp(3),dp(1),dp(3),dp(1)) })
-        root.addView(panel,LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0,dp(2),0,dp(3)) })
+        panel.addView(surface, LinearLayout.LayoutParams(-1, dp(58)).apply { setMargins(dp(3), dp(1), dp(3), dp(1)) })
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun addMouseAction(label: String, action: (MouseAccessibilityService, Float, Float) -> Unit) {
+            controls.addView(actionButton(label) {
+                val service = MouseAccessibilityService.instance
+                if (service == null) Toast.makeText(this, "ابتدا سرویس موس را فعال کن.", Toast.LENGTH_SHORT).show()
+                else {
+                    val dm = resources.displayMetrics
+                    if (mouseCursorX.isNaN() || mouseCursorY.isNaN()) {
+                        mouseCursorX = dm.widthPixels / 2f; mouseCursorY = dm.heightPixels / 2f
+                    }
+                    action(service, mouseCursorX, mouseCursorY)
+                }
+            }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) })
+        }
+        addMouseAction("کلیک") { svc, x, y -> svc.performClick(x, y) }
+        addMouseAction("دابل کلیک") { svc, x, y -> svc.performDoubleClick(x, y) }
+        addMouseAction("نگه‌دار") { svc, x, y -> svc.performLongPress(x, y) }
+        addMouseAction("↑") { svc, x, y -> svc.performScroll(x, y, true) }
+        addMouseAction("↓") { svc, x, y -> svc.performScroll(x, y, false) }
+        panel.addView(controls, LinearLayout.LayoutParams(-1, dp(34)))
+        root.addView(panel, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(2), 0, dp(3)) })
     }
 
     private fun buildClipboardKeyboard(root: LinearLayout): View {
