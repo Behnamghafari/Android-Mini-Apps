@@ -21,7 +21,7 @@ class DeveloperKeyboardService : InputMethodService() {
 
     // One compact, horizontally scrollable row. Shift shows the paired symbol.
     private val symbolPairs = listOf(
-        "`" to "~", "!" to "¡", "@" to "@", "#" to "#", "\$" to "\$",
+        "`" to "~", "!" to "!", "@" to "@", "#" to "#", "\$" to "\$",
         "%" to "%", "^" to "^", "&" to "&", "*" to "*", "(" to ")", 
         "-" to "_", "=" to "+", "[" to "{", "]" to "}", "\\" to "|",
         ";" to ":", "'" to "\"", "," to "<", "." to ">", "/" to "?"
@@ -123,8 +123,6 @@ class DeveloperKeyboardService : InputMethodService() {
             minimumWidth = 0
             minHeight = 0
             minimumHeight = 0
-            insetTop = 0
-            insetBottom = 0
             backgroundTintList = android.content.res.ColorStateList.valueOf(
                 if (modifier) Color.rgb(75, 91, 115) else Color.rgb(52, 57, 67)
             )
