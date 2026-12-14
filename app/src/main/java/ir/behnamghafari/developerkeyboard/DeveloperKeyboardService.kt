@@ -543,10 +543,6 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             "نوشتن" -> {
                 val selected = connection.getSelectedText(0)?.toString().orEmpty()
-                if (selected.isBlank()) {
-                    Toast.makeText(this, "ابتدا متن موردنظر را در برنامه انتخاب کن.", Toast.LENGTH_SHORT).show()
-                    return
-                }
                 closeTranslator()
                 writingSource = selected
                 writingMode = true
@@ -1061,6 +1057,16 @@ class DeveloperKeyboardService : InputMethodService() {
             showSoftInputOnFocus = false
         }
         root.addView(editor, LinearLayout.LayoutParams(-1, dp(92)).apply { setMargins(dp(4), dp(3), dp(4), dp(5)) })
+        root.addView(actionButton("چسباندن متن از کلیپ‌بورد") {
+            val clip = try { clipboardManager?.primaryClip } catch (_: Exception) { null }
+            val pasted = try { clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty() } catch (_: Exception) { "" }
+            if (pasted.isNotBlank()) {
+                editor.setText(pasted)
+                editor.setSelection(editor.text?.length ?: 0)
+            } else {
+                Toast.makeText(this, "متنی در کلیپ‌بورد نیست.", Toast.LENGTH_SHORT).show()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(34)).apply { setMargins(dp(4), 0, dp(4), dp(4)) })
         val preview = TextView(this).apply {
             text = "یکی از ابزارها را انتخاب کن تا پیش‌نمایش اینجا نمایش داده شود."
             textSize = 13f; setTextColor(if (light) Color.DKGRAY else Color.LTGRAY)
@@ -1089,18 +1095,21 @@ class DeveloperKeyboardService : InputMethodService() {
             }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
         }
         root.addView(modes)
-        root.addView(actionButton("جایگزینی متن انتخاب‌شده") {
+        root.addView(actionButton(if (writingSource.isBlank()) "درج نتیجه در محل تایپ" else "جایگزینی متن انتخاب‌شده") {
             val result = proposed.ifBlank { editor.text.toString() }
             if (result.isBlank()) {
-                Toast.makeText(this, "متن خالی است.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "متنی برای درج وجود ندارد.", Toast.LENGTH_SHORT).show()
                 return@actionButton
             }
-            val currentSelection = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
-            if (currentSelection != writingSource) {
-                Toast.makeText(this, "متن انتخاب‌شده تغییر کرده؛ برای امنیت، جایگزینی انجام نشد.", Toast.LENGTH_LONG).show()
-                return@actionButton
+            val connectionNow = currentInputConnection
+            if (writingSource.isNotBlank()) {
+                val currentSelection = connectionNow?.getSelectedText(0)?.toString().orEmpty()
+                if (currentSelection != writingSource) {
+                    Toast.makeText(this, "متن انتخاب‌شده تغییر کرده؛ برای امنیت، جایگزینی انجام نشد.", Toast.LENGTH_LONG).show()
+                    return@actionButton
+                }
             }
-            currentInputConnection?.commitText(result, 1)
+            connectionNow?.commitText(result, 1)
             writingMode = false
             writingSource = ""
             setInputView(buildKeyboard())
