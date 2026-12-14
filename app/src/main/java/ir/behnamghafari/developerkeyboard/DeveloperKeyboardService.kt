@@ -158,7 +158,7 @@ class DeveloperKeyboardService : InputMethodService() {
 
         val numberLabel = if (numberMode) "ABC" else "123"
         val symbolLabel = if (extraSymbols) "#?=" else "#+="
-        addWeightedKeyRow(root, listOf(numberLabel, symbolLabel, "🌐", "Space", "↵", ".", "،", "؟", ""), height = 48, bottom = true)
+        addWeightedKeyRow(root, listOf(numberLabel, symbolLabel, "🌐", "Space", ".", "،", "؟", "↵"), height = 48, bottom = true)
 
         // Lift app keys above Android's IME switcher and hide-keyboard controls.
         root.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
@@ -177,7 +177,7 @@ class DeveloperKeyboardService : InputMethodService() {
         }
         keys.forEach { key ->
             val weight = when (key) {
-                "Space" -> 4.2f
+                "Space" -> 4.8f
                 "" -> 3.25f
                 "123", "ABC", "#+=", "#?=", "🌐", ",", ".", "،", "؟" -> 0.65f
                 "Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc" -> 1.1f
