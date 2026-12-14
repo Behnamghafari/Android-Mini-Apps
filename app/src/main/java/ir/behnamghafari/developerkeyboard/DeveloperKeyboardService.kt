@@ -172,46 +172,59 @@ class DeveloperKeyboardService : InputMethodService() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.BOTTOM
-            setPadding(dp(7), dp(2), dp(7), 0)
-            setBackgroundColor(Color.rgb(25, 28, 34))
+            setPadding(dp(4), dp(3), dp(4), 0)
+            setBackgroundColor(Color.rgb(32, 33, 36))
         }
 
         if (clipboardMode) return buildClipboardKeyboard(root)
         if (translatorMode) addTranslatorPanel(root)
 
-        if (numberMode) addWeightedKeyRow(root, numberRow, height = 36, symbolRow = true)
-        // Keep the coding symbols tucked away until #+= is enabled.
+        // Gboard-inspired compact toolbar: the actions remain our own native features.
+        addScrollableKeyRow(
+            root,
+            listOf("Clip", "Undo", "Redo", "ترجمه", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+            height = 39,
+            keyWidth = 43,
+            utility = true
+        )
+
+        addWeightedKeyRow(root, if (numberMode) primarySymbolRows.first() else numberRow,
+            height = 36, symbolRow = true)
         if (extraSymbols) {
-            primarySymbolRows.forEach { row -> addWeightedKeyRow(root, row, height = 36, symbolRow = true) }
+            primarySymbolRows.drop(1).forEach { row -> addWeightedKeyRow(root, row, height = 36, symbolRow = true) }
             addWeightedKeyRow(root, extraSymbolRow, height = 36, symbolRow = true)
         }
 
         val letterRows = if (isEnglish) listOf(
             listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
             listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
-            listOf("z", "x", "c", "v", "b", "n", "m")
+            listOf("Shift", "z", "x", "c", "v", "b", "n", "m", "⌫")
         ) else listOf(
             listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "چ"),
             listOf("ش", "س", "ی", "ب", "ل", "ا", "ت", "ن", "م", "ک", "گ"),
-            listOf("ظ", "ط", "ز", "ر", "ذ", "د", "پ", "و")
+            listOf("Shift", "ظ", "ط", "ز", "ر", "ذ", "د", "پ", "و", "⌫")
         )
-        letterRows.forEach { row -> addWeightedKeyRow(root, row.map { if (shift && isEnglish) it.uppercase() else it }, height = 45) }
-
-        addScrollableKeyRowWithPinnedDelete(
-            root,
-            listOf("Undo", "Redo", "Clip", "ترجمه", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→", "↵"),
-            height = 40,
-            keyWidth = 46
-        )
+        letterRows.forEachIndexed { index, row ->
+            val displayed = row.map { if (shift && isEnglish && it.length == 1) it.uppercase() else it }
+            addWeightedKeyRow(root, displayed, height = if (index == 2) 45 else 46)
+        }
 
         val numberLabel = if (numberMode) "ABC" else "123"
         val symbolLabel = if (extraSymbols) "#?=" else "#+="
-        addWeightedKeyRow(root, listOf(numberLabel, symbolLabel, "🌐", "Space", ".", "،", "؟", "↵"), height = 48, bottom = true)
+        addWeightedKeyRow(
+            root,
+            listOf(numberLabel, symbolLabel, "🌐", "Space", ".", "،", "؟", "↵"),
+            height = 48,
+            bottom = true
+        )
 
-        // Lift app keys above Android's IME switcher and hide-keyboard controls.
-        root.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
+        // Keep Android's own IME navigation strip visible below the keyboard.
+        root.addView(View(this), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(30)
+        ))
         return root
     }
+
     private fun addWeightedKeyRow(
         root: LinearLayout,
         keys: List<String>,
@@ -225,17 +238,17 @@ class DeveloperKeyboardService : InputMethodService() {
         }
         keys.forEach { key ->
             val weight = when (key) {
-                "Space" -> 4.8f
-                "" -> 3.25f
-                "123", "ABC", "#+=", "#?=", "🌐", ",", ".", "،", "؟" -> 0.65f
-                "Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc" -> 1.1f
-                "⌫", "↵" -> 1.5f
+                "Space" -> 4.4f
+                "" -> 3.0f
+                "123", "ABC", "#+=", "#?=", "🌐", ",", ".", "،", "؟" -> 0.8f
+                "Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc", "⌫" -> 1.25f
+                "↵" -> 1.55f
                 else -> 1f
             }
             row.addView(
                 if (key.isEmpty()) View(this) else createButton(key, symbol = symbolRow, utility = false, bottom = bottom),
                 LinearLayout.LayoutParams(0, dp(height), weight).apply {
-                    setMargins(dp(1), dp(1), dp(1), dp(1))
+                    setMargins(dp(2), dp(2), dp(2), dp(2))
                 }
             )
         }
@@ -272,7 +285,7 @@ class DeveloperKeyboardService : InputMethodService() {
             scrollContent.addView(
                 createButton(key, symbol = false, utility = true, bottom = false),
                 LinearLayout.LayoutParams(dp(keyWidth), dp(height)).apply {
-                    setMargins(dp(1), dp(1), dp(1), dp(1))
+                    setMargins(dp(2), dp(1), dp(2), dp(1))
                 }
             )
         }
@@ -324,24 +337,32 @@ class DeveloperKeyboardService : InputMethodService() {
         val isModifier = key in listOf("Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc", "⌫", "↵", "🌐", "←", "↑", "↓", "→")
         return Button(this).apply {
             text = when (key) {
+                "Clip" -> "▤"
+                "Undo" -> "↶"
+                "Redo" -> "↷"
+                "ترجمه" -> "文"
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
-                "Shift" -> if (shift) "SHIFT" else "Shift"
+                "Shift" -> if (shift) "⇧" else "⇧"
                 "Alt" -> if (alt) "ALT" else "Alt"
-                "Space" -> "فاصله"
+                "Tab" -> "⇥"
+                "Home" -> "⌂"
+                "End" -> "⇥|"
+                "Space" -> "فارسی"
                 "," -> "،"
                 else -> key
             }
             isAllCaps = false
             textSize = when {
-                bottom && key == "Space" -> 13f
+                bottom && key == "Space" -> 14f
+                utility && key in listOf("Clip", "Undo", "Redo", "ترجمه") -> 21f
+                utility -> 12f
                 symbol && key.length > 1 -> 15f
-                symbol -> 18f
-                utility -> 13f
+                symbol -> 17f
                 key.length > 3 -> 12f
-                else -> 18f
+                else -> 19f
             }
-            setTextColor(Color.WHITE)
-            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(if (utility) Color.rgb(218, 220, 224) else if (bottom && key == "↵") Color.rgb(32, 33, 36) else Color.WHITE)
+            setTypeface(typeface, if (utility) Typeface.NORMAL else Typeface.BOLD)
             setPadding(0, 0, 0, 0)
             minWidth = 0
             minimumWidth = 0
@@ -349,12 +370,15 @@ class DeveloperKeyboardService : InputMethodService() {
             minimumHeight = 0
             stateListAnimator = null
             background = GradientDrawable().apply {
-                cornerRadius = dp(6).toFloat()
+                cornerRadius = dp(if (utility) 22 else 7).toFloat()
                 setColor(
                     when {
-                        isModifier -> Color.rgb(65, 77, 96)
-                        bottom && key in listOf("123", "ABC", "#+=", "#?=", "🌐") -> Color.rgb(76, 91, 116)
-                        else -> Color.rgb(48, 54, 65)
+                        utility -> Color.TRANSPARENT
+                        bottom && key == "↵" -> Color.rgb(168, 199, 250)
+                        bottom && key == "Space" -> Color.rgb(60, 64, 67)
+                        bottom && key in listOf("123", "ABC", "#+=", "#?=", "🌐") -> Color.rgb(80, 83, 87)
+                        isModifier -> Color.rgb(95, 99, 104)
+                        else -> Color.rgb(60, 64, 67)
                     }
                 )
             }
