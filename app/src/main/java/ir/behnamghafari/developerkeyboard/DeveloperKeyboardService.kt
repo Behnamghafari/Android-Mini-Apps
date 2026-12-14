@@ -15,6 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
+import org.json.JSONObject
 import org.json.JSONException
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
