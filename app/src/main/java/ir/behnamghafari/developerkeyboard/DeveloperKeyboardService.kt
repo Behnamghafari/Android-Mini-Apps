@@ -78,6 +78,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private var codeMode = false
     private var writingMode = false
     private var writingSource = ""
+    private var writingWholeField = false
     private var codeCategory = "نمادها"
     private var emojiCategory = "اخیر"
     private var emojiQuery = ""
@@ -544,13 +545,25 @@ class DeveloperKeyboardService : InputMethodService() {
             "نوشتن" -> {
                 val selected = connection.getSelectedText(0)?.toString().orEmpty()
                 closeTranslator()
-                writingSource = selected
+                writingWholeField = false
+                writingSource = if (selected.isNotBlank()) {
+                    selected
+                } else if (!isPasswordField()) {
+                    val before = connection.getTextBeforeCursor(100_000, 0)?.toString().orEmpty()
+                    val after = connection.getTextAfterCursor(100_000, 0)?.toString().orEmpty()
+                    (before + after).also { writingWholeField = it.isNotBlank() }
+                } else {
+                    ""
+                }
                 writingMode = true
                 clipboardMode = false
                 settingsMode = false
                 emojiMode = false
                 codeMode = false
                 setInputView(buildKeyboard())
+                if (isPasswordField()) {
+                    Toast.makeText(this, "برای امنیت، متن فیلدهای رمز عبور خوانده نمی‌شود.", Toast.LENGTH_LONG).show()
+                }
             }
             "ترجمه" -> {
                 if (translatorMode) {
@@ -1036,6 +1049,7 @@ class DeveloperKeyboardService : InputMethodService() {
         heading.addView(actionButton("بازگشت") {
             writingMode = false
             writingSource = ""
+            writingWholeField = false
             setInputView(buildKeyboard())
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
         heading.addView(TextView(this).apply {
@@ -1095,14 +1109,29 @@ class DeveloperKeyboardService : InputMethodService() {
             }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
         }
         root.addView(modes)
-        root.addView(actionButton(if (writingSource.isBlank()) "درج نتیجه در محل تایپ" else "جایگزینی متن انتخاب‌شده") {
+        root.addView(actionButton(
+            when {
+                writingWholeField -> "جایگزینی کل متن این کادر"
+                writingSource.isNotBlank() -> "جایگزینی متن انتخاب‌شده"
+                else -> "درج نتیجه در محل تایپ"
+            }
+        ) {
             val result = proposed.ifBlank { editor.text.toString() }
             if (result.isBlank()) {
                 Toast.makeText(this, "متنی برای درج وجود ندارد.", Toast.LENGTH_SHORT).show()
                 return@actionButton
             }
             val connectionNow = currentInputConnection
-            if (writingSource.isNotBlank()) {
+            if (writingWholeField) {
+                val currentText = connectionNow?.let {
+                    it.getTextBeforeCursor(100_000, 0)?.toString().orEmpty() +
+                        it.getTextAfterCursor(100_000, 0)?.toString().orEmpty()
+                }.orEmpty()
+                if (currentText != writingSource || !connectionNow.setSelection(0, writingSource.length)) {
+                    Toast.makeText(this, "متن کادر تغییر کرده یا برنامه اجازه جایگزینی کامل نمی‌دهد.", Toast.LENGTH_LONG).show()
+                    return@actionButton
+                }
+            } else if (writingSource.isNotBlank()) {
                 val currentSelection = connectionNow?.getSelectedText(0)?.toString().orEmpty()
                 if (currentSelection != writingSource) {
                     Toast.makeText(this, "متن انتخاب‌شده تغییر کرده؛ برای امنیت، جایگزینی انجام نشد.", Toast.LENGTH_LONG).show()
@@ -1112,6 +1141,7 @@ class DeveloperKeyboardService : InputMethodService() {
             connectionNow?.commitText(result, 1)
             writingMode = false
             writingSource = ""
+            writingWholeField = false
             setInputView(buildKeyboard())
         }, LinearLayout.LayoutParams(-1, dp(42)).apply { setMargins(dp(4), dp(4), dp(4), dp(3)) })
         root.addView(TextView(this).apply {
