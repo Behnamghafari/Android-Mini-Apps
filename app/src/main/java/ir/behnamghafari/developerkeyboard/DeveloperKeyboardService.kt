@@ -3,6 +3,7 @@ package ir.behnamghafari.developerkeyboard
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.Context
@@ -77,6 +78,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private var emojiMode = false
     private var codeMode = false
     private var codeCategory = "نمادها"
+    private val personalCodeSnippets = mutableListOf<PersonalCodeSnippet>()
     private var emojiCategory = "اخیر"
     private var emojiQuery = ""
     private var personalLexicon: PersonalLexicon? = null
@@ -160,6 +162,7 @@ class DeveloperKeyboardService : InputMethodService() {
         clipboardManager = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboardPrefs = getSharedPreferences("keyboard_clipboard", MODE_PRIVATE)
         personalLexicon = PersonalLexicon(getSharedPreferences("personal_lexicon", MODE_PRIVATE))
+        loadPersonalCodeSnippets()
         loadClipboard()
         clipboardManager?.addPrimaryClipChangedListener(clipboardListener)
         refreshSpellChecker()
@@ -594,8 +597,16 @@ class DeveloperKeyboardService : InputMethodService() {
                     spellSuggestions = personalLexicon?.suggestionsAfter(word, language).orEmpty()
                     activeSpellWord = ""
                 }
-                connection.commitText(" ", 1)
-                if (spellSuggestions.isNotEmpty()) setInputView(buildKeyboard()) else clearSpellSuggestions()
+                val personalSnippet = if (!isPasswordField()) findPersonalCodeSnippet(word) else null
+                if (personalSnippet != null && word.isNotBlank()) {
+                    connection.deleteSurroundingText(word.length, 0)
+                    connection.commitText(personalSnippet.template + " ", 1)
+                    Toast.makeText(this, "میانبر ${personalSnippet.trigger} اجرا شد", Toast.LENGTH_SHORT).show()
+                    clearSpellSuggestions()
+                } else {
+                    connection.commitText(" ", 1)
+                    if (spellSuggestions.isNotEmpty()) setInputView(buildKeyboard()) else clearSpellSuggestions()
+                }
                 clearOneShotModifiers()
             }
             "Tab" -> {
@@ -922,95 +933,112 @@ class DeveloperKeyboardService : InputMethodService() {
     }
 
 
+
     private fun buildCodePanel(root: LinearLayout): View {
         val light = keyboardPrefs.getBoolean("light_theme", false)
-        val heading = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        heading.addView(actionButton("بازگشت") {
-            codeMode = false
-            setInputView(buildKeyboard())
-        }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        heading.addView(TextView(this).apply {
-            text = "میانبرها و قطعه‌کدها"
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setTextColor(if (light) Color.DKGRAY else Color.WHITE)
-        }, LinearLayout.LayoutParams(0, dp(38), 3f))
-        heading.addView(View(this), LinearLayout.LayoutParams(0, dp(38), 1f))
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        heading.addView(actionButton("بازگشت") { codeMode = false; setInputView(buildKeyboard()) }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        heading.addView(TextView(this).apply { text = "میانبرها و قطعه‌کدها"; textSize = 14f; gravity = Gravity.CENTER; setTextColor(if (light) Color.DKGRAY else Color.WHITE) }, LinearLayout.LayoutParams(0, dp(38), 3f))
+        heading.addView(actionButton("+ افزودن") { showPersonalSnippetDialog(null) }, LinearLayout.LayoutParams(0, dp(38), 1.2f))
         root.addView(heading)
-
-        val categoriesScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
+        val categoriesScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+        val categoriesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        (CodeSnippets.categories + "شخصی").forEach { category ->
+            categoriesRow.addView(actionButton(category) { codeCategory = category; setInputView(buildKeyboard()) }, LinearLayout.LayoutParams(-2, dp(34)).apply { setMargins(dp(2), dp(2), dp(2), dp(3)) })
         }
-        val categoriesRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        CodeSnippets.categories.forEach { category ->
-            categoriesRow.addView(actionButton(category) {
-                codeCategory = category
-                setInputView(buildKeyboard())
-            }, LinearLayout.LayoutParams(-2, dp(34)).apply {
-                setMargins(dp(2), dp(2), dp(2), dp(3))
+        categoriesScroll.addView(categoriesRow); root.addView(categoriesScroll)
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), dp(2), dp(2), dp(2)) }
+        if (codeCategory == "شخصی") {
+            if (personalCodeSnippets.isEmpty()) content.addView(TextView(this).apply {
+                text = "هنوز میانبر شخصی نساختی. از «+ افزودن» یک میانبر بساز."; textSize = 12f; gravity = Gravity.CENTER
+                setTextColor(if (light) Color.DKGRAY else Color.LTGRAY); setPadding(dp(8), dp(18), dp(8), dp(18))
             })
-        }
-        categoriesScroll.addView(categoriesRow)
-        root.addView(categoriesScroll)
-
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(2), dp(2), dp(2), dp(2))
-        }
-        val items = CodeSnippets.inCategory(codeCategory)
-        if (codeCategory == "نمادها") {
-            items.chunked(4).forEach { group ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER
-                }
-                group.forEach { snippet ->
-                    row.addView(actionButton(snippet.title) {
-                        currentInputConnection?.commitText(snippet.text, 1)
-                        codeMode = false
-                        setInputView(buildKeyboard())
-                    }, LinearLayout.LayoutParams(0, dp(43), 1f).apply {
-                        setMargins(dp(2), dp(2), dp(2), dp(2))
-                    })
-                }
-                repeat(4 - group.size) {
-                    row.addView(View(this), LinearLayout.LayoutParams(0, dp(43), 1f))
-                }
+            personalCodeSnippets.forEach { snippet ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                row.addView(actionButton("${snippet.title} · ${snippet.trigger} · ${snippet.preview}") {
+                    currentInputConnection?.commitText(snippet.template, 1); codeMode = false; setInputView(buildKeyboard())
+                }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+                row.addView(actionButton("✎") { showPersonalSnippetDialog(snippet) }, LinearLayout.LayoutParams(dp(42), dp(42)))
+                row.addView(actionButton("×") { personalCodeSnippets.remove(snippet); savePersonalCodeSnippets(); setInputView(buildKeyboard()) }, LinearLayout.LayoutParams(dp(38), dp(42)))
                 content.addView(row)
             }
         } else {
-            items.forEach { snippet ->
-                content.addView(actionButton("${snippet.title}   ·   ${snippet.preview}") {
-                    currentInputConnection?.commitText(snippet.text, 1)
-                    codeMode = false
-                    setInputView(buildKeyboard())
-                }, LinearLayout.LayoutParams(-1, dp(42)).apply {
-                    setMargins(dp(2), dp(2), dp(2), dp(2))
-                })
+            val items = CodeSnippets.inCategory(codeCategory)
+            if (codeCategory == "نمادها") items.chunked(4).forEach { group ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+                group.forEach { snippet -> row.addView(actionButton(snippet.title) {
+                    currentInputConnection?.commitText(snippet.text, 1); codeMode = false; setInputView(buildKeyboard())
+                }, LinearLayout.LayoutParams(0, dp(43), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }) }
+                repeat(4 - group.size) { row.addView(View(this), LinearLayout.LayoutParams(0, dp(43), 1f)) }
+                content.addView(row)
+            } else items.forEach { snippet ->
+                content.addView(actionButton("${snippet.title} · ${snippet.preview}") {
+                    currentInputConnection?.commitText(snippet.text, 1); codeMode = false; setInputView(buildKeyboard())
+                }, LinearLayout.LayoutParams(-1, dp(42)).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
             }
         }
-
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            overScrollMode = View.OVER_SCROLL_NEVER
-            addView(content)
-        }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(ScrollView(this).apply { isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER; addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(TextView(this).apply {
-            text = "با انتخاب هر مورد، متن آن در محل تایپ درج می‌شود."
-            textSize = 10f
-            gravity = Gravity.CENTER
-            setTextColor(if (light) Color.GRAY else Color.LTGRAY)
+            text = if (codeCategory == "شخصی") "با نوشتن کلمهٔ میانبر و زدن فاصله، قالب به‌صورت خودکار جایگزین می‌شود." else "با انتخاب هر مورد، متن آن در محل تایپ درج می‌شود."
+            textSize = 10f; gravity = Gravity.CENTER; setTextColor(if (light) Color.GRAY else Color.LTGRAY)
         }, LinearLayout.LayoutParams(-1, dp(22)))
         root.addView(View(this), LinearLayout.LayoutParams(-1, dp(30)))
         return root
+    }
+
+    private fun loadPersonalCodeSnippets() {
+        personalCodeSnippets.clear()
+        try {
+            val stored = JSONArray(keyboardPrefs.getString("personal_code_snippets", "[]"))
+            for (i in 0 until stored.length()) {
+                val item = stored.optJSONObject(i) ?: continue
+                val trigger = item.optString("trigger").trim()
+                val title = item.optString("title").trim()
+                val template = item.optString("template")
+                if (trigger.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,23}")) && title.isNotBlank() && template.isNotBlank())
+                    personalCodeSnippets.add(PersonalCodeSnippet(title, trigger, template))
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun savePersonalCodeSnippets() {
+        val array = JSONArray()
+        personalCodeSnippets.forEach { item -> array.put(JSONObject().put("title", item.title).put("trigger", item.trigger).put("template", item.template)) }
+        keyboardPrefs.edit().putString("personal_code_snippets", array.toString()).apply()
+    }
+
+    private fun findPersonalCodeSnippet(trigger: String): PersonalCodeSnippet? =
+        personalCodeSnippets.firstOrNull { it.trigger.equals(trigger, ignoreCase = true) }
+
+    private fun showPersonalSnippetDialog(existing: PersonalCodeSnippet?) {
+        val titleInput = EditText(this).apply { hint = "نام میانبر؛ مثلاً تابع Kotlin"; setSingleLine(true); setText(existing?.title.orEmpty()) }
+        val triggerInput = EditText(this).apply { hint = "کلمه میانبر؛ مثلاً myfun"; setSingleLine(true); setText(existing?.trigger.orEmpty()) }
+        val templateInput = EditText(this).apply { hint = "قالب کد؛ می‌توانی چندخطی بنویسی"; minLines = 4; maxLines = 8; gravity = Gravity.TOP or Gravity.START; setText(existing?.template.orEmpty()) }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(4), dp(18), dp(4))
+            addView(titleInput); addView(triggerInput); addView(templateInput)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(if (existing == null) "ساخت میانبر شخصی" else "ویرایش میانبر")
+            .setView(form).setNegativeButton("انصراف", null).setPositiveButton("ذخیره", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val title = titleInput.text.toString().trim()
+                val trigger = triggerInput.text.toString().trim()
+                val template = templateInput.text.toString()
+                when {
+                    title.isBlank() -> titleInput.error = "نام را وارد کن"
+                    !trigger.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,23}")) -> triggerInput.error = "فقط حروف انگلیسی، عدد و _؛ حداکثر ۲۴ نویسه"
+                    template.isBlank() -> templateInput.error = "قالب کد را وارد کن"
+                    personalCodeSnippets.any { it !== existing && it.trigger.equals(trigger, true) } -> triggerInput.error = "این میانبر قبلاً ثبت شده"
+                    else -> {
+                        if (existing != null) personalCodeSnippets.remove(existing)
+                        personalCodeSnippets.add(PersonalCodeSnippet(title, trigger, template))
+                        savePersonalCodeSnippets(); codeCategory = "شخصی"; dialog.dismiss(); setInputView(buildKeyboard())
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
 
