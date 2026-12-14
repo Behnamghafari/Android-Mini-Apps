@@ -469,7 +469,7 @@ class DeveloperKeyboardService : InputMethodService() {
                     override fun run() {
                         if (!repeating) return
                         handleKey(key)
-                        mainHandler.postDelayed(this, if (key == "⌫") 45L else 110L)
+                        mainHandler.postDelayed(this, repeatIntervalMs(key))
                     }
                 }
                 setOnTouchListener { _, event ->
@@ -479,7 +479,7 @@ class DeveloperKeyboardService : InputMethodService() {
                             handleKey(key)
                             // A selected range is a single delete operation. Do not
                             // continue auto-repeat and erase text after the selection.
-                            if (repeating) mainHandler.postDelayed(repeatAction, 330L)
+                            if (repeating) mainHandler.postDelayed(repeatAction, repeatStartDelayMs())
                             true
                         }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { repeating = false; mainHandler.removeCallbacks(repeatAction); true }
@@ -496,7 +496,7 @@ class DeveloperKeyboardService : InputMethodService() {
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             longPressed = false
-                            mainHandler.postDelayed(longPressAction, 500L)
+                            mainHandler.postDelayed(longPressAction, longPressTimeoutMs())
                             true
                         }
                         MotionEvent.ACTION_UP -> {
@@ -512,9 +512,38 @@ class DeveloperKeyboardService : InputMethodService() {
                     }
                 }
             } else {
-                setOnClickListener { handleKey(key) }
+                // Register ordinary keys on finger-down for immediate response.
+                setOnTouchListener { view, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            view.isPressed = true
+                            handleKey(key)
+                            true
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            view.isPressed = false
+                            true
+                        }
+                        else -> true
+                    }
+                }
             }
         }
+    }
+
+    private fun touchSensitivity(): Int =
+        keyboardPrefs.getInt("touch_sensitivity", 3).coerceIn(1, 5)
+
+    private fun longPressTimeoutMs(): Long =
+        listOf(650L, 575L, 500L, 425L, 350L)[touchSensitivity() - 1]
+
+    private fun repeatStartDelayMs(): Long =
+        listOf(420L, 390L, 360L, 330L, 300L)[touchSensitivity() - 1]
+
+    private fun repeatIntervalMs(key: String): Long {
+        val sensitivity = touchSensitivity() - 1
+        return if (key == "⌫") listOf(70L, 60L, 50L, 42L, 35L)[sensitivity]
+        else listOf(160L, 145L, 130L, 115L, 100L)[sensitivity]
     }
 
     private fun handleLongPressKey(key: String) {
@@ -1110,6 +1139,14 @@ class DeveloperKeyboardService : InputMethodService() {
         root.addView(heading, LinearLayout.LayoutParams(-1, dp(38)))
         addSettingSeekBar(root, "ارتفاع کلیدها", "key_height", 36, 58, 46)
         addSettingSeekBar(root, "فاصله کلیدها", "key_gap", 0, 5, 2)
+        addSettingSeekBar(root, "حساسیت لمس (۱ کم · ۵ زیاد)", "touch_sensitivity", 1, 5, 3)
+        val touchHint = TextView(this).apply {
+            text = "ثبت کلید فوری است؛ این گزینه سرعت نگه‌داشتن و تکرار کلیدها را تنظیم می‌کند."
+            setTextColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.DKGRAY else Color.LTGRAY)
+            textSize = 10f
+            gravity = Gravity.CENTER
+        }
+        root.addView(touchHint, LinearLayout.LayoutParams(-1, dp(30)))
         addSettingSeekBar(root, "اندازه نوشته کلیدها", "key_text", 14, 24, 19)
         val themeButton = actionButton(if (keyboardPrefs.getBoolean("light_theme", false)) "تم تیره" else "تم روشن") {
             keyboardPrefs.edit().putBoolean("light_theme", !keyboardPrefs.getBoolean("light_theme", false)).apply()
