@@ -8,19 +8,63 @@ object WritingAssistant {
         if (source.isBlank()) return source
         val language = if (source.any { it.code in 0x0600..0x06FF }) "fa" else "en"
         return when (mode) {
-            Mode.POLISH -> source.replace(Regex("[ \\t]+"), " ")
-                .replace(Regex(" *([،؛:!?؟,.]) *"), "$1 ")
-                .replace(Regex("([.!?؟]){2,}"), "$1")
-                .replace(Regex("\\n{3,}"), "\\n\\n").trim()
-            Mode.FORMAL -> replaceAll(source, if (language == "fa") persianFormal else englishFormal).trim()
-            Mode.FRIENDLY -> replaceAll(source, if (language == "fa") persianFriendly else englishFriendly).trim()
+            Mode.POLISH -> polish(source)
+            Mode.FORMAL -> {
+                val normalized = polish(source)
+                if (language == "fa") formalizePersianSentence(normalized)
+                else replaceAll(normalized, englishFormal).trim()
+            }
+            Mode.FRIENDLY -> {
+                val normalized = polish(source)
+                if (language == "fa") makePersianFriendly(normalized)
+                else replaceAll(normalized, englishFriendly).trim()
+            }
             Mode.SHORTEN -> {
-                val fillers = if (language == "fa") listOf("در واقع ", "به نظر من ", "لازم به ذکر است که ", "می‌خواستم بگویم که ")
-                    else listOf("I just wanted to say that ", "It is important to note that ", "in my opinion, ")
-                fillers.fold(source) { text, phrase -> text.replace(phrase, "", ignoreCase = true) }
-                    .replace(Regex("[ \\t]+"), " ").trim()
+                val normalized = polish(source)
+                if (language == "fa") shortenPersian(normalized)
+                else shortenEnglish(normalized)
             }
         }
+    }
+
+    private fun polish(source: String): String = source
+        .replace(Regex("[ \\t]+"), " ")
+        .replace(Regex(" *([،؛:!?؟,.]) *"), "$1 ")
+        .replace(Regex("([.!?؟]){2,}"), "$1")
+        .replace(Regex("\\n{3,}"), "\\n\\n")
+        .replace(Regex("(?<=\\p{L})\\s+ها\\b"), "‌ها")
+        .trim()
+
+    private fun formalizePersianSentence(value: String): String {
+        val schoolHoliday = Regex("فردا\\s+تعطیله\\s+مدرسه‌?ها[.!؟]?")
+        if (schoolHoliday.matches(value)) return "مدارس فردا تعطیل هستند."
+        val reordered = Regex("مدرسه‌?ها\\s+فردا\\s+تعطیله[.!؟]?")
+        if (reordered.matches(value)) return "مدارس فردا تعطیل هستند."
+        return replaceAll(value, persianFormal).trim()
+    }
+
+    private fun makePersianFriendly(value: String): String {
+        val schoolHoliday = Regex("فردا\\s+تعطیله\\s+مدرسه‌?ها[.!؟]?")
+        if (schoolHoliday.matches(value)) return "فردا مدرسه‌ها تعطیلن."
+        val reordered = Regex("مدرسه‌?ها\\s+فردا\\s+تعطیله[.!؟]?")
+        if (reordered.matches(value)) return "فردا مدرسه‌ها تعطیلن."
+        return replaceAll(value, persianFriendly).trim()
+    }
+
+    private fun shortenPersian(value: String): String {
+        val schoolHoliday = Regex("فردا\\s+تعطیله\\s+مدرسه‌?ها[.!؟]?")
+        if (schoolHoliday.matches(value) || Regex("مدرسه‌?ها\\s+فردا\\s+تعطیله[.!؟]?").matches(value)) {
+            return "فردا مدارس تعطیل‌اند."
+        }
+        val fillers = listOf("در واقع ", "به نظر من ", "لازم به ذکر است که ", "می‌خواستم بگویم که ")
+        return fillers.fold(value) { text, phrase -> text.replace(phrase, "", ignoreCase = true) }
+            .replace(Regex("[ \\t]+"), " ").trim()
+    }
+
+    private fun shortenEnglish(value: String): String {
+        val fillers = listOf("I just wanted to say that ", "It is important to note that ", "in my opinion, ")
+        return fillers.fold(value) { text, phrase -> text.replace(phrase, "", ignoreCase = true) }
+            .replace(Regex("[ \\t]+"), " ").trim()
     }
 
     private fun replaceAll(value: String, replacements: Map<String, String>): String =

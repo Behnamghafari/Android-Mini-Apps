@@ -16,6 +16,13 @@ class WritingAssistantTest {
     @Test fun shortensKnownFillerPhrases() {
         assertEquals("این متن است.", WritingAssistant.transform("در واقع این متن است.", WritingAssistant.Mode.SHORTEN))
     }
+    @Test fun transformsSchoolHolidaySentenceInAllModes() {
+        val source = "فردا تعطیله مدرسه ها"
+        assertEquals("فردا تعطیله مدرسه‌ها", WritingAssistant.transform(source, WritingAssistant.Mode.POLISH))
+        assertEquals("مدارس فردا تعطیل هستند.", WritingAssistant.transform(source, WritingAssistant.Mode.FORMAL))
+        assertEquals("فردا مدرسه‌ها تعطیلن.", WritingAssistant.transform(source, WritingAssistant.Mode.FRIENDLY))
+        assertEquals("فردا مدارس تعطیل‌اند.", WritingAssistant.transform(source, WritingAssistant.Mode.SHORTEN))
+    }
     @Test fun blankTextRemainsBlank() {
         assertEquals("  ", WritingAssistant.transform("  ", WritingAssistant.Mode.FORMAL))
     }
