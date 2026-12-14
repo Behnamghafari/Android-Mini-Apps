@@ -76,9 +76,6 @@ class DeveloperKeyboardService : InputMethodService() {
     private var settingsMode = false
     private var emojiMode = false
     private var codeMode = false
-    private var writingMode = false
-    private var writingSource = ""
-    private var writingWholeField = false
     private var codeCategory = "نمادها"
     private var emojiCategory = "اخیر"
     private var emojiQuery = ""
@@ -207,13 +204,12 @@ class DeveloperKeyboardService : InputMethodService() {
         if (settingsMode) return buildSettingsPanel(root)
         if (emojiMode) return buildEmojiPanel(root)
         if (codeMode) return buildCodePanel(root)
-        if (writingMode) return buildWritingPanel(root)
         if (translatorMode) addTranslatorPanel(root)
 
         // Gboard-inspired compact toolbar: the actions remain our own native features.
         addScrollableKeyRow(
             root,
-            listOf("Clip", "Ctrl", "Undo", "Redo", "ایموجی", "کد", "نوشتن", "ترجمه", "تنظیمات", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+            listOf("Clip", "Ctrl", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
             height = 39,
             keyWidth = 43,
             utility = true
@@ -382,7 +378,6 @@ class DeveloperKeyboardService : InputMethodService() {
                 "ترجمه" -> "文"
                 "ایموجی" -> "😊"
                 "کد" -> "⌘"
-            "نوشتن" -> "✍"
                 "تنظیمات" -> "⚙"
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
                 "Shift" -> "Shift"
@@ -397,7 +392,7 @@ class DeveloperKeyboardService : InputMethodService() {
             isAllCaps = false
             textSize = when {
                 bottom && key == "Space" -> 14f
-                utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "کد", "نوشتن", "ترجمه", "تنظیمات") -> 21f
+                utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات") -> 21f
                 utility -> 12f
                 symbol && key.length > 1 -> 15f
                 symbol -> 17f
@@ -542,29 +537,6 @@ class DeveloperKeyboardService : InputMethodService() {
                 codeCategory = "نمادها"
                 setInputView(buildKeyboard())
             }
-            "نوشتن" -> {
-                val selected = connection.getSelectedText(0)?.toString().orEmpty()
-                closeTranslator()
-                writingWholeField = false
-                writingSource = if (selected.isNotBlank()) {
-                    selected
-                } else if (!isPasswordField()) {
-                    val before = connection.getTextBeforeCursor(100_000, 0)?.toString().orEmpty()
-                    val after = connection.getTextAfterCursor(100_000, 0)?.toString().orEmpty()
-                    (before + after).also { writingWholeField = it.isNotBlank() }
-                } else {
-                    ""
-                }
-                writingMode = true
-                clipboardMode = false
-                settingsMode = false
-                emojiMode = false
-                codeMode = false
-                setInputView(buildKeyboard())
-                if (isPasswordField()) {
-                    Toast.makeText(this, "برای امنیت، متن فیلدهای رمز عبور خوانده نمی‌شود.", Toast.LENGTH_LONG).show()
-                }
-            }
             "ترجمه" -> {
                 if (translatorMode) {
                     closeTranslator()
@@ -585,7 +557,6 @@ class DeveloperKeyboardService : InputMethodService() {
                 setInputView(buildKeyboard())
             }
             "بازگشت" -> {
-                writingMode = false
                 clipboardMode = false
                 closeTranslator()
                 settingsMode = false
@@ -1042,116 +1013,6 @@ class DeveloperKeyboardService : InputMethodService() {
         return root
     }
 
-
-    private fun buildWritingPanel(root: LinearLayout): View {
-        val light = keyboardPrefs.getBoolean("light_theme", false)
-        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        heading.addView(actionButton("بازگشت") {
-            writingMode = false
-            writingSource = ""
-            writingWholeField = false
-            setInputView(buildKeyboard())
-        }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        heading.addView(TextView(this).apply {
-            text = "دستیار نوشتن"; textSize = 15f; gravity = Gravity.CENTER
-            setTextColor(if (light) Color.DKGRAY else Color.WHITE)
-        }, LinearLayout.LayoutParams(0, dp(38), 3f))
-        heading.addView(View(this), LinearLayout.LayoutParams(0, dp(38), 1f))
-        root.addView(heading)
-        val editor = EditText(this).apply {
-            setText(writingSource); textSize = 15f; minLines = 3; maxLines = 5
-            gravity = Gravity.TOP or Gravity.START
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            setTextColor(if (light) Color.DKGRAY else Color.WHITE)
-            setPadding(dp(9), dp(7), dp(9), dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(if (light) Color.WHITE else Color.rgb(47, 56, 70))
-            }
-            showSoftInputOnFocus = false
-        }
-        root.addView(editor, LinearLayout.LayoutParams(-1, dp(92)).apply { setMargins(dp(4), dp(3), dp(4), dp(5)) })
-        root.addView(actionButton("چسباندن متن از کلیپ‌بورد") {
-            val clip = try { clipboardManager?.primaryClip } catch (_: Exception) { null }
-            val pasted = try { clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty() } catch (_: Exception) { "" }
-            if (pasted.isNotBlank()) {
-                editor.setText(pasted)
-                editor.setSelection(editor.text?.length ?: 0)
-            } else {
-                Toast.makeText(this, "متنی در کلیپ‌بورد نیست.", Toast.LENGTH_SHORT).show()
-            }
-        }, LinearLayout.LayoutParams(-1, dp(34)).apply { setMargins(dp(4), 0, dp(4), dp(4)) })
-        val preview = TextView(this).apply {
-            text = "یکی از ابزارها را انتخاب کن تا پیش‌نمایش اینجا نمایش داده شود."
-            textSize = 13f; setTextColor(if (light) Color.DKGRAY else Color.LTGRAY)
-            setPadding(dp(9), dp(7), dp(9), dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(if (light) Color.rgb(240, 243, 247) else Color.rgb(39, 45, 54))
-            }
-        }
-        root.addView(TextView(this).apply {
-            text = "پیش‌نمایش نتیجه"; textSize = 11f
-            setTextColor(if (light) Color.GRAY else Color.LTGRAY)
-        }, LinearLayout.LayoutParams(-1, dp(20)))
-        root.addView(preview, LinearLayout.LayoutParams(-1, dp(74)).apply { setMargins(dp(4), dp(2), dp(4), dp(5)) })
-        var proposed = ""
-        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        listOf(
-            "روان‌سازی" to WritingAssistant.Mode.POLISH,
-            "رسمی" to WritingAssistant.Mode.FORMAL,
-            "دوستانه" to WritingAssistant.Mode.FRIENDLY,
-            "خلاصه" to WritingAssistant.Mode.SHORTEN
-        ).forEach { (label, mode) ->
-            modes.addView(actionButton(label) {
-                proposed = WritingAssistant.transform(editor.text.toString(), mode)
-                preview.text = proposed.ifBlank { "متنی برای پردازش وجود ندارد." }
-            }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
-        }
-        root.addView(modes)
-        root.addView(actionButton(
-            when {
-                writingWholeField -> "جایگزینی کل متن این کادر"
-                writingSource.isNotBlank() -> "جایگزینی متن انتخاب‌شده"
-                else -> "درج نتیجه در محل تایپ"
-            }
-        ) {
-            val result = proposed.ifBlank { editor.text.toString() }
-            if (result.isBlank()) {
-                Toast.makeText(this, "متنی برای درج وجود ندارد.", Toast.LENGTH_SHORT).show()
-                return@actionButton
-            }
-            val connectionNow = currentInputConnection
-            if (writingWholeField) {
-                val currentText = connectionNow?.let {
-                    it.getTextBeforeCursor(100_000, 0)?.toString().orEmpty() +
-                        it.getTextAfterCursor(100_000, 0)?.toString().orEmpty()
-                }.orEmpty()
-                if (connectionNow == null || currentText != writingSource || !connectionNow.setSelection(0, writingSource.length)) {
-                    Toast.makeText(this, "متن کادر تغییر کرده یا برنامه اجازه جایگزینی کامل نمی‌دهد.", Toast.LENGTH_LONG).show()
-                    return@actionButton
-                }
-            } else if (writingSource.isNotBlank()) {
-                val currentSelection = connectionNow?.getSelectedText(0)?.toString().orEmpty()
-                if (currentSelection != writingSource) {
-                    Toast.makeText(this, "متن انتخاب‌شده تغییر کرده؛ برای امنیت، جایگزینی انجام نشد.", Toast.LENGTH_LONG).show()
-                    return@actionButton
-                }
-            }
-            connectionNow?.commitText(result, 1)
-            writingMode = false
-            writingSource = ""
-            writingWholeField = false
-            setInputView(buildKeyboard())
-        }, LinearLayout.LayoutParams(-1, dp(42)).apply { setMargins(dp(4), dp(4), dp(4), dp(3)) })
-        root.addView(TextView(this).apply {
-            text = "ابزارهای فعلی روی دستگاه اجرا می‌شوند؛ متن به اینترنت ارسال نمی‌شود."
-            textSize = 10f; gravity = Gravity.CENTER
-            setTextColor(if (light) Color.GRAY else Color.LTGRAY)
-        }, LinearLayout.LayoutParams(-1, dp(22)))
-        root.addView(View(this), LinearLayout.LayoutParams(-1, dp(24)))
-        return root
-    }
 
     private fun buildSettingsPanel(root: LinearLayout): View {
         val heading = TextView(this).apply {
