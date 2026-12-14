@@ -224,11 +224,14 @@ class DeveloperKeyboardService : InputMethodService() {
 
         if (spellSuggestions.isNotEmpty()) addSuggestionRow(root)
 
-        addWeightedKeyRow(root, if (numberMode) primarySymbolRows.first() else numberRow,
-            height = 36, symbolRow = true)
         if (extraSymbols) {
-            primarySymbolRows.drop(1).forEach { row -> addWeightedKeyRow(root, row, height = 36, symbolRow = true) }
+            // Programming-symbol mode replaces the number row with three symbol rows.
+            primarySymbolRows.forEach { row ->
+                addWeightedKeyRow(root, row, height = 36, symbolRow = true)
+            }
             addWeightedKeyRow(root, extraSymbolRow, height = 36, symbolRow = true)
+        } else {
+            addWeightedKeyRow(root, numberRow, height = 36, symbolRow = true)
         }
 
         val keyHeight = keyboardPrefs.getInt("key_height", 46).coerceIn(36, 58)
@@ -247,7 +250,7 @@ class DeveloperKeyboardService : InputMethodService() {
         }
 
         val numberLabel = if (numberMode) "ABC" else "123"
-        val symbolLabel = if (extraSymbols) "#?=" else "#+="
+        val symbolLabel = "</>"
         addWeightedKeyRow(
             root,
             listOf(numberLabel, symbolLabel, "🌐", "Space", ".", if (isEnglish) "?" else "؟", "↵"),
@@ -306,7 +309,7 @@ class DeveloperKeyboardService : InputMethodService() {
             val weight = when (key) {
                 "Space" -> 4.4f
                 "" -> 3.0f
-                "123", "ABC", "#+=", "#?=", "🌐", ",", ".", "،", "؟" -> 0.8f
+                "123", "ABC", "#+=", "#?=", "</>", "🌐", ",", ".", "،", "؟" -> 0.8f
                 "Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc", "⌫" -> 1.25f
                 "↵" -> 1.55f
                 else -> 1f
@@ -549,7 +552,7 @@ class DeveloperKeyboardService : InputMethodService() {
         val connection = currentInputConnection ?: return
         if (translatorMode && key !in setOf(
                 "Clip", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات",
-                "Ctrl", "Shift", "Alt", "Esc", "🌐", "123", "ABC", "#+=", "#?="
+                "Ctrl", "Shift", "Alt", "Esc", "🌐", "123", "ABC", "#+=", "#?=", "</>"
             )) {
             handleTranslatorInputKey(key)
             return
@@ -612,9 +615,12 @@ class DeveloperKeyboardService : InputMethodService() {
                 numberMode = !numberMode
                 setInputView(buildKeyboard())
             }
+            "</>" -> {
+                extraSymbols = !extraSymbols
+                setInputView(buildKeyboard())
+            }
             "#+=", "#?=" -> {
-                if (numberMode) numericExtraSymbols = !numericExtraSymbols
-                else extraSymbols = !extraSymbols
+                numericExtraSymbols = !numericExtraSymbols
                 setInputView(buildKeyboard())
             }
             "Ctrl" -> { control = !control; setInputView(buildKeyboard()) }
