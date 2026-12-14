@@ -5,9 +5,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Intent
 import android.content.SharedPreferences
-import android.provider.Settings
 import android.view.MotionEvent
 import android.widget.ScrollView
 import android.widget.TextView
@@ -43,7 +41,6 @@ class DeveloperKeyboardService : InputMethodService() {
     private var alt = false
     private var numberMode = false
     private var extraSymbols = false
-    private var mouseMode = false
     private var clipboardMode = false
     private var translatorMode = false
     private var translationSource = ""
@@ -53,8 +50,6 @@ class DeveloperKeyboardService : InputMethodService() {
     private var translating = false
     private var spellRequestSequence = 0
     private val pendingSpellWords = mutableMapOf<Int, String>()
-    private var mouseCursorX = Float.NaN
-    private var mouseCursorY = Float.NaN
     private lateinit var clipboardManager: ClipboardManager
     private lateinit var clipboardPrefs: SharedPreferences
     private lateinit var personalLexicon: PersonalLexicon
@@ -75,7 +70,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 .filter { it.isNotBlank() && !it.equals(requestedWord, ignoreCase = true) }
                 .distinct().take(3)
             mainHandler.post {
-                if (requestedWord != activeSpellWord || mouseMode || clipboardMode || translatorMode) return@post
+                if (requestedWord != activeSpellWord || clipboardMode || translatorMode) return@post
                 val current = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
                     .takeLastWhile { it.isLetter() }
                 if (!current.equals(requestedWord, ignoreCase = true)) return@post
@@ -138,10 +133,8 @@ class DeveloperKeyboardService : InputMethodService() {
             setBackgroundColor(Color.rgb(25, 28, 34))
         }
 
-        if (mouseMode) addMousePad(root)
         if (clipboardMode) return buildClipboardKeyboard(root)
         if (translatorMode) addTranslatorPanel(root)
-        if (spellSuggestions.isNotEmpty() && !translatorMode) addSuggestionRow(root)
 
         if (numberMode) addWeightedKeyRow(root, numberRow, height = 36, symbolRow = true)
         // Keep the coding symbols tucked away until #+= is enabled.
@@ -161,12 +154,12 @@ class DeveloperKeyboardService : InputMethodService() {
         )
         letterRows.forEach { row -> addWeightedKeyRow(root, row.map { if (shift && isEnglish) it.uppercase() else it }, height = 45) }
 
-        addScrollableKeyRow(root, listOf("Undo", "Redo", "Mouse", "Clip", "ترجمه", "↵", "⌫", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
-            height = 36, keyWidth = 46, utility = true)
+        addScrollableKeyRow(root, listOf("Undo", "Redo", "Clip", "ترجمه", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→", "↵", "⌫"),
+            height = 40, keyWidth = 46, utility = true)
 
         val numberLabel = if (numberMode) "ABC" else "123"
         val symbolLabel = if (extraSymbols) "#?=" else "#+="
-        addWeightedKeyRow(root, listOf(numberLabel, symbolLabel, "🌐", "Space"), height = 46, bottom = true)
+        addWeightedKeyRow(root, listOf(numberLabel, symbolLabel, "🌐", ",", ".", "Space", ""), height = 48, bottom = true)
 
         // Lift app keys above Android's IME switcher and hide-keyboard controls.
         root.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
@@ -185,13 +178,15 @@ class DeveloperKeyboardService : InputMethodService() {
         }
         keys.forEach { key ->
             val weight = when (key) {
-                "Space" -> 3.4f
+                "Space" -> 4.2f
+                "" -> 3.25f
+                "123", "ABC", "#+=", "#?=", "🌐", ",", "." -> 0.65f
                 "Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc" -> 1.1f
-                "⌫", "↵", "🌐", "123", "ABC", "#+=", "#?=" -> 1.2f
+                "⌫", "↵" -> 1.5f
                 else -> 1f
             }
             row.addView(
-                createButton(key, symbol = symbolRow, utility = false, bottom = bottom),
+                if (key.isEmpty()) View(this) else createButton(key, symbol = symbolRow, utility = false, bottom = bottom),
                 LinearLayout.LayoutParams(0, dp(height), weight).apply {
                     setMargins(dp(1), dp(1), dp(1), dp(1))
                 }
@@ -241,11 +236,12 @@ class DeveloperKeyboardService : InputMethodService() {
                 "Shift" -> if (shift) "SHIFT" else "Shift"
                 "Alt" -> if (alt) "ALT" else "Alt"
                 "Space" -> "فاصله"
+                "," -> "،"
                 else -> key
             }
             isAllCaps = false
             textSize = when {
-                bottom && key == "Space" -> 11f
+                bottom && key == "Space" -> 13f
                 symbol && key.length > 1 -> 15f
                 symbol -> 18f
                 utility -> 13f
@@ -270,7 +266,23 @@ class DeveloperKeyboardService : InputMethodService() {
                     }
                 )
             }
-            if (!isEnglish && key in setOf("ا", "ز")) {
+            if (key == "⌫" || key == "Space") {
+                var repeating = false
+                val repeatAction = object : Runnable {
+                    override fun run() {
+                        if (!repeating) return
+                        handleKey(key)
+                        mainHandler.postDelayed(this, if (key == "⌫") 45L else 110L)
+                    }
+                }
+                setOnTouchListener { _, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> { repeating = true; handleKey(key); mainHandler.postDelayed(repeatAction, 330L); true }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { repeating = false; mainHandler.removeCallbacks(repeatAction); true }
+                        else -> true
+                    }
+                }
+            } else if (!isEnglish && key in setOf("ا", "ز")) {
                 var longPressed = false
                 val longPressAction = Runnable {
                     longPressed = true
@@ -337,18 +349,7 @@ class DeveloperKeyboardService : InputMethodService() {
         when (key) {
             "Undo" -> { sendShortcut(KeyEvent.KEYCODE_Z); clearOneShotModifiers() }
             "Redo" -> { sendShortcut(KeyEvent.KEYCODE_Y); clearOneShotModifiers() }
-            "Mouse" -> {
-                clipboardMode = false
-                translatorMode = false
-                mouseMode = !mouseMode
-                if (mouseMode && MouseAccessibilityService.instance == null) {
-                    Toast.makeText(this, "برای استفاده از موس، سرویس دسترس‌پذیری کیبورد را فعال کن.", Toast.LENGTH_LONG).show()
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-                setInputView(buildKeyboard())
-            }
             "Clip" -> {
-                mouseMode = false
                 translatorMode = false
                 clipboardMode = true
                 captureClipboard()
@@ -533,97 +534,6 @@ class DeveloperKeyboardService : InputMethodService() {
         val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
         connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
-    }
-
-    private fun addMousePad(root: LinearLayout) {
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(5), dp(2), dp(5), dp(3))
-            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.rgb(34, 40, 50)) }
-        }
-        panel.addView(TextView(this).apply {
-            text = "موس · انگشت را چپ و راست بکش تا نشانگر بین حروف حرکت کند"
-            setTextColor(Color.WHITE); gravity = Gravity.CENTER; textSize = 10f
-        }, LinearLayout.LayoutParams(-1, dp(20)))
-        val surface = View(this).apply {
-            background = GradientDrawable().apply { cornerRadius = dp(7).toFloat(); setColor(Color.rgb(47, 56, 70)) }
-            contentDescription = "سطح حرکت موس؛ کشیدن برای جابه‌جایی نشانگر و ضربه برای کلیک"
-        }
-        var sx = 0f; var sy = 0f; var ex = 0f; var ey = 0f; var moved = false
-        surface.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { sx=e.x; sy=e.y; ex=e.x; ey=e.y; moved=false; true }
-                MotionEvent.ACTION_MOVE -> {
-                    ex=e.x; ey=e.y
-                    if (kotlin.math.abs(ex-sx)+kotlin.math.abs(ey-sy)>dp(5)) moved=true
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    val service = MouseAccessibilityService.instance
-                    if (service == null) Toast.makeText(this, "سرویس موس را در تنظیمات دسترس‌پذیری فعال کن.", Toast.LENGTH_LONG).show()
-                    else {
-                        val dm = resources.displayMetrics
-                        if (mouseCursorX.isNaN() || mouseCursorY.isNaN()) {
-                            mouseCursorX = dm.widthPixels / 2f; mouseCursorY = dm.heightPixels / 2f
-                        }
-                        val deltaX = ex - sx
-                        val deltaY = ey - sy
-                        if (moved && kotlin.math.abs(deltaX) > kotlin.math.abs(deltaY)) {
-                            val steps = (kotlin.math.abs(deltaX) / dp(12)).toInt().coerceIn(1, 12)
-                            val keyCode = if (deltaX < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-                            repeat(steps) { sendCaretKey(keyCode) }
-                            requestSpellCheck()
-                        } else if (moved) {
-                            val x1 = mouseCursorX; val y1 = mouseCursorY
-                            val x2 = (x1 + deltaX*2.4f).coerceIn(2f, dm.widthPixels-2f)
-                            val y2 = (y1 + deltaY*2.4f).coerceIn(2f, dm.heightPixels-2f)
-                            mouseCursorX=x2; mouseCursorY=y2
-                            service.performPointerGesture(x1, y1, mouseCursorX, mouseCursorY, true)
-                        } else {
-                            service.performClick(mouseCursorX, mouseCursorY)
-                        }
-                    }
-                    true
-                }
-                MotionEvent.ACTION_CANCEL -> true
-                else -> true
-            }
-        }
-        panel.addView(surface, LinearLayout.LayoutParams(-1, dp(58)).apply { setMargins(dp(3), dp(1), dp(3), dp(1)) })
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        fun addNavigationButton(label: String, keyCode: Int, horizontal: Boolean = false) {
-            val button = actionButton(label, {
-                val hasSelection = currentInputConnection?.getSelectedText(0)?.isNotEmpty() == true
-                if (horizontal && hasSelection) {
-                    sendModifiedKey(keyCode, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON)
-                } else {
-                    sendCaretKey(keyCode)
-                }
-                if (horizontal) requestSpellCheck()
-            })
-            if (horizontal) {
-                button.setOnLongClickListener {
-                    val hasSelection = currentInputConnection?.getSelectedText(0)?.isNotEmpty() == true
-                    val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON or
-                        (if (hasSelection) KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON else 0)
-                    sendModifiedKey(keyCode, meta)
-                    requestSpellCheck()
-                    true
-                }
-            }
-            controls.addView(button, LinearLayout.LayoutParams(0, dp(36), 1f).apply {
-                setMargins(dp(2), dp(1), dp(2), dp(1))
-            })
-        }
-        addNavigationButton("↑ خط", KeyEvent.KEYCODE_DPAD_UP)
-        addNavigationButton("↓ خط", KeyEvent.KEYCODE_DPAD_DOWN)
-        addNavigationButton("←", KeyEvent.KEYCODE_DPAD_LEFT, horizontal = true)
-        addNavigationButton("→", KeyEvent.KEYCODE_DPAD_RIGHT, horizontal = true)
-        panel.addView(controls, LinearLayout.LayoutParams(-1, dp(38)))
-        root.addView(panel, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(2), 0, dp(3)) })
     }
 
     private fun addTranslatorPanel(root: LinearLayout) {
@@ -865,7 +775,7 @@ class DeveloperKeyboardService : InputMethodService() {
         spellSuggestions = emptyList()
         activeSpellWord = ""
         pendingSpellWords.clear()
-        if (hadSuggestions && !mouseMode && !clipboardMode && !translatorMode) setInputView(buildKeyboard())
+        if (hadSuggestions && !clipboardMode && !translatorMode) setInputView(buildKeyboard())
     }
 
     private fun clearOneShotModifiers() {
