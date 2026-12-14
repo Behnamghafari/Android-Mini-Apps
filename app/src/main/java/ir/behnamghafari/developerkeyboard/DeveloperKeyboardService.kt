@@ -1127,7 +1127,7 @@ class DeveloperKeyboardService : InputMethodService() {
                     it.getTextBeforeCursor(100_000, 0)?.toString().orEmpty() +
                         it.getTextAfterCursor(100_000, 0)?.toString().orEmpty()
                 }.orEmpty()
-                if (currentText != writingSource || !connectionNow.setSelection(0, writingSource.length)) {
+                if (connectionNow == null || currentText != writingSource || !connectionNow.setSelection(0, writingSource.length)) {
                     Toast.makeText(this, "متن کادر تغییر کرده یا برنامه اجازه جایگزینی کامل نمی‌دهد.", Toast.LENGTH_LONG).show()
                     return@actionButton
                 }
