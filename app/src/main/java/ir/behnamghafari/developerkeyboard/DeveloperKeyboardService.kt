@@ -76,6 +76,8 @@ class DeveloperKeyboardService : InputMethodService() {
     private var settingsMode = false
     private var emojiMode = false
     private var codeMode = false
+    private var writingMode = false
+    private var writingSource = ""
     private var codeCategory = "نمادها"
     private var emojiCategory = "اخیر"
     private var emojiQuery = ""
@@ -204,12 +206,13 @@ class DeveloperKeyboardService : InputMethodService() {
         if (settingsMode) return buildSettingsPanel(root)
         if (emojiMode) return buildEmojiPanel(root)
         if (codeMode) return buildCodePanel(root)
+        if (writingMode) return buildWritingPanel(root)
         if (translatorMode) addTranslatorPanel(root)
 
         // Gboard-inspired compact toolbar: the actions remain our own native features.
         addScrollableKeyRow(
             root,
-            listOf("Clip", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+            listOf("Clip", "Undo", "Redo", "ایموجی", "کد", "نوشتن", "ترجمه", "تنظیمات", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
             height = 39,
             keyWidth = 43,
             utility = true
@@ -378,6 +381,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 "ترجمه" -> "文"
                 "ایموجی" -> "😊"
                 "کد" -> "⌘"
+            "نوشتن" -> "✍"
                 "تنظیمات" -> "⚙"
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
                 "Shift" -> "Shift"
@@ -385,14 +389,14 @@ class DeveloperKeyboardService : InputMethodService() {
                 "Tab" -> "Tab"
                 "Home" -> "Home"
                 "End" -> "End"
-                "Space" -> "فارسی"
+                "Space" -> if (isEnglish) "English" else "فارسی"
                 "," -> "،"
                 else -> key
             }
             isAllCaps = false
             textSize = when {
                 bottom && key == "Space" -> 14f
-                utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات") -> 21f
+                utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "کد", "نوشتن", "ترجمه", "تنظیمات") -> 21f
                 utility -> 12f
                 symbol && key.length > 1 -> 15f
                 symbol -> 17f
@@ -537,6 +541,21 @@ class DeveloperKeyboardService : InputMethodService() {
                 codeCategory = "نمادها"
                 setInputView(buildKeyboard())
             }
+            "نوشتن" -> {
+                val selected = connection.getSelectedText(0)?.toString().orEmpty()
+                if (selected.isBlank()) {
+                    Toast.makeText(this, "ابتدا متن موردنظر را در برنامه انتخاب کن.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                closeTranslator()
+                writingSource = selected
+                writingMode = true
+                clipboardMode = false
+                settingsMode = false
+                emojiMode = false
+                codeMode = false
+                setInputView(buildKeyboard())
+            }
             "ترجمه" -> {
                 if (translatorMode) {
                     closeTranslator()
@@ -557,6 +576,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 setInputView(buildKeyboard())
             }
             "بازگشت" -> {
+                writingMode = false
                 clipboardMode = false
                 closeTranslator()
                 settingsMode = false
@@ -1010,6 +1030,87 @@ class DeveloperKeyboardService : InputMethodService() {
             setTextColor(if (light) Color.GRAY else Color.LTGRAY)
         }, LinearLayout.LayoutParams(-1, dp(22)))
         root.addView(View(this), LinearLayout.LayoutParams(-1, dp(30)))
+        return root
+    }
+
+
+    private fun buildWritingPanel(root: LinearLayout): View {
+        val light = keyboardPrefs.getBoolean("light_theme", false)
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        heading.addView(actionButton("بازگشت") {
+            writingMode = false
+            writingSource = ""
+            setInputView(buildKeyboard())
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        heading.addView(TextView(this).apply {
+            text = "دستیار نوشتن"; textSize = 15f; gravity = Gravity.CENTER
+            setTextColor(if (light) Color.DKGRAY else Color.WHITE)
+        }, LinearLayout.LayoutParams(0, dp(38), 3f))
+        heading.addView(View(this), LinearLayout.LayoutParams(0, dp(38), 1f))
+        root.addView(heading)
+        val editor = EditText(this).apply {
+            setText(writingSource); textSize = 15f; minLines = 3; maxLines = 5
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setTextColor(if (light) Color.DKGRAY else Color.WHITE)
+            setPadding(dp(9), dp(7), dp(9), dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(if (light) Color.WHITE else Color.rgb(47, 56, 70))
+            }
+            showSoftInputOnFocus = false
+        }
+        root.addView(editor, LinearLayout.LayoutParams(-1, dp(92)).apply { setMargins(dp(4), dp(3), dp(4), dp(5)) })
+        val preview = TextView(this).apply {
+            text = "یکی از ابزارها را انتخاب کن تا پیش‌نمایش اینجا نمایش داده شود."
+            textSize = 13f; setTextColor(if (light) Color.DKGRAY else Color.LTGRAY)
+            setPadding(dp(9), dp(7), dp(9), dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(if (light) Color.rgb(240, 243, 247) else Color.rgb(39, 45, 54))
+            }
+        }
+        root.addView(TextView(this).apply {
+            text = "پیش‌نمایش نتیجه"; textSize = 11f
+            setTextColor(if (light) Color.GRAY else Color.LTGRAY)
+        }, LinearLayout.LayoutParams(-1, dp(20)))
+        root.addView(preview, LinearLayout.LayoutParams(-1, dp(74)).apply { setMargins(dp(4), dp(2), dp(4), dp(5)) })
+        var proposed = ""
+        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        listOf(
+            "روان‌سازی" to WritingAssistant.Mode.POLISH,
+            "رسمی" to WritingAssistant.Mode.FORMAL,
+            "دوستانه" to WritingAssistant.Mode.FRIENDLY,
+            "خلاصه" to WritingAssistant.Mode.SHORTEN
+        ).forEach { (label, mode) ->
+            modes.addView(actionButton(label) {
+                proposed = WritingAssistant.transform(editor.text.toString(), mode)
+                preview.text = proposed.ifBlank { "متنی برای پردازش وجود ندارد." }
+            }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        }
+        root.addView(modes)
+        root.addView(actionButton("جایگزینی متن انتخاب‌شده") {
+            val result = proposed.ifBlank { editor.text.toString() }
+            if (result.isBlank()) {
+                Toast.makeText(this, "متن خالی است.", Toast.LENGTH_SHORT).show()
+                return@actionButton
+            }
+            val currentSelection = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
+            if (currentSelection != writingSource) {
+                Toast.makeText(this, "متن انتخاب‌شده تغییر کرده؛ برای امنیت، جایگزینی انجام نشد.", Toast.LENGTH_LONG).show()
+                return@actionButton
+            }
+            currentInputConnection?.commitText(result, 1)
+            writingMode = false
+            writingSource = ""
+            setInputView(buildKeyboard())
+        }, LinearLayout.LayoutParams(-1, dp(42)).apply { setMargins(dp(4), dp(4), dp(4), dp(3)) })
+        root.addView(TextView(this).apply {
+            text = "ابزارهای فعلی روی دستگاه اجرا می‌شوند؛ متن به اینترنت ارسال نمی‌شود."
+            textSize = 10f; gravity = Gravity.CENTER
+            setTextColor(if (light) Color.GRAY else Color.LTGRAY)
+        }, LinearLayout.LayoutParams(-1, dp(22)))
+        root.addView(View(this), LinearLayout.LayoutParams(-1, dp(24)))
         return root
     }
 

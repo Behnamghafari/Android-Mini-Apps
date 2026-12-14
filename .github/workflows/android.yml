@@ -32,8 +32,6 @@ jobs:
           gradle-version: '8.9'
       - name: Run unit tests
         run: gradle --no-daemon testDebugUnitTest
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
       - name: Decode release signing key
         if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
         run: echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/developer-keyboard-release.jks"
@@ -50,6 +48,5 @@ jobs:
         with:
           name: developer-keyboard-${{ github.sha }}
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/release/*.apk
           if-no-files-found: error
