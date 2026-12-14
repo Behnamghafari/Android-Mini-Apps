@@ -74,8 +74,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 val current = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
                     .takeLastWhile { it.isLetter() }
                 if (!current.equals(requestedWord, ignoreCase = true)) return@post
-                spellSuggestions = suggestions
-                setInputView(buildKeyboard())
+                spellSuggestions = emptyList()
             }
         }
         override fun onGetSentenceSuggestions(results: Array<android.view.textservice.SentenceSuggestionsInfo>) = Unit
@@ -223,6 +222,7 @@ class DeveloperKeyboardService : InputMethodService() {
             )
         }
         scroll.addView(row)
+        if (utility) scroll.post { scroll.fullScroll(View.FOCUS_RIGHT) }
         root.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(height + 3)
         ))
@@ -261,7 +261,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 setColor(
                     when {
                         isModifier -> Color.rgb(65, 77, 96)
-                        bottom && key in listOf("123", "ABC", "#+=", "#?=") -> Color.rgb(76, 91, 116)
+                        bottom && key in listOf("123", "ABC", "#+=", "#?=", "🌐") -> Color.rgb(76, 91, 116)
                         else -> Color.rgb(48, 54, 65)
                     }
                 )
@@ -503,27 +503,6 @@ class DeveloperKeyboardService : InputMethodService() {
         try {
             spellSession?.getSuggestions(TextInfo(word, 0, sequence), 3)
         } catch (_: Exception) { pendingSpellWords.remove(sequence) }
-    }
-
-    private fun addSuggestionRow(root: LinearLayout) {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        spellSuggestions.forEach { suggestion ->
-            row.addView(actionButton(suggestion, {
-                val connection = currentInputConnection ?: return@actionButton
-                val count = activeSpellWord.codePointCount(0, activeSpellWord.length)
-                connection.deleteSurroundingTextInCodePoints(count, 0)
-                connection.commitText(suggestion, 1)
-                activeSpellWord = suggestion
-                spellSuggestions = emptyList()
-                setInputView(buildKeyboard())
-            }), LinearLayout.LayoutParams(0, dp(30), 1f).apply {
-                setMargins(dp(2), dp(1), dp(2), dp(1))
-            })
-        }
-        root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(32)))
     }
 
     private fun sendShortcut(keyCode: Int) {
