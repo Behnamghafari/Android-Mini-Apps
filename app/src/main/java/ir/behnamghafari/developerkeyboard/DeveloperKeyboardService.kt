@@ -75,6 +75,8 @@ class DeveloperKeyboardService : InputMethodService() {
     private var clipboardSearchQuery = ""
     private var settingsMode = false
     private var emojiMode = false
+    private var codeMode = false
+    private var codeCategory = "نمادها"
     private var emojiCategory = "اخیر"
     private var emojiQuery = ""
     private var personalLexicon: PersonalLexicon? = null
@@ -199,12 +201,13 @@ class DeveloperKeyboardService : InputMethodService() {
         if (clipboardMode) return buildClipboardKeyboard(root)
         if (settingsMode) return buildSettingsPanel(root)
         if (emojiMode) return buildEmojiPanel(root)
+        if (codeMode) return buildCodePanel(root)
         if (translatorMode) addTranslatorPanel(root)
 
         // Gboard-inspired compact toolbar: the actions remain our own native features.
         addScrollableKeyRow(
             root,
-            listOf("Clip", "Undo", "Redo", "ایموجی", "ترجمه", "تنظیمات", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+            listOf("Clip", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
             height = 39,
             keyWidth = 43,
             utility = true
@@ -372,6 +375,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 "Redo" -> "↷"
                 "ترجمه" -> "文"
                 "ایموجی" -> "😊"
+                "کد" -> "⌘"
                 "تنظیمات" -> "⚙"
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
                 "Shift" -> "Shift"
@@ -386,7 +390,7 @@ class DeveloperKeyboardService : InputMethodService() {
             isAllCaps = false
             textSize = when {
                 bottom && key == "Space" -> 14f
-                utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "ترجمه", "تنظیمات") -> 21f
+                utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات") -> 21f
                 utility -> 12f
                 symbol && key.length > 1 -> 15f
                 symbol -> 17f
@@ -505,7 +509,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun handleKey(key: String) {
         val connection = currentInputConnection ?: return
         if (translatorMode && key !in setOf(
-                "Clip", "Undo", "Redo", "ایموجی", "ترجمه", "تنظیمات",
+                "Clip", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات",
                 "Ctrl", "Shift", "Alt", "Esc", "🌐", "123", "ABC", "#+=", "#?="
             )) {
             handleTranslatorInputKey(key)
@@ -522,6 +526,15 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             "تنظیمات" -> { settingsMode = true; setInputView(buildKeyboard()) }
             "ایموجی" -> { emojiMode = true; emojiCategory = "اخیر"; emojiQuery = ""; setInputView(buildKeyboard()) }
+            "کد" -> {
+                closeTranslator()
+                clipboardMode = false
+                settingsMode = false
+                emojiMode = false
+                codeMode = true
+                codeCategory = "نمادها"
+                setInputView(buildKeyboard())
+            }
             "ترجمه" -> {
                 if (translatorMode) {
                     closeTranslator()
@@ -546,6 +559,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 closeTranslator()
                 settingsMode = false
                 emojiMode = false
+                codeMode = false
                 setInputView(buildKeyboard())
             }
             "🌐" -> {
@@ -901,6 +915,98 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             container.addView(row)
         }
+    }
+
+
+    private fun buildCodePanel(root: LinearLayout): View {
+        val light = keyboardPrefs.getBoolean("light_theme", false)
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heading.addView(actionButton("بازگشت") {
+            codeMode = false
+            setInputView(buildKeyboard())
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        heading.addView(TextView(this).apply {
+            text = "میانبرها و قطعه‌کدها"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(if (light) Color.DKGRAY else Color.WHITE)
+        }, LinearLayout.LayoutParams(0, dp(38), 3f))
+        heading.addView(View(this), LinearLayout.LayoutParams(0, dp(38), 1f))
+        root.addView(heading)
+
+        val categoriesScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val categoriesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        CodeSnippets.categories.forEach { category ->
+            categoriesRow.addView(actionButton(category) {
+                codeCategory = category
+                setInputView(buildKeyboard())
+            }, LinearLayout.LayoutParams(-2, dp(34)).apply {
+                setMargins(dp(2), dp(2), dp(2), dp(3))
+            })
+        }
+        categoriesScroll.addView(categoriesRow)
+        root.addView(categoriesScroll)
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+        }
+        val items = CodeSnippets.inCategory(codeCategory)
+        if (codeCategory == "نمادها") {
+            items.chunked(4).forEach { group ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                group.forEach { snippet ->
+                    row.addView(actionButton(snippet.title) {
+                        currentInputConnection?.commitText(snippet.text, 1)
+                        codeMode = false
+                        setInputView(buildKeyboard())
+                    }, LinearLayout.LayoutParams(0, dp(43), 1f).apply {
+                        setMargins(dp(2), dp(2), dp(2), dp(2))
+                    })
+                }
+                repeat(4 - group.size) {
+                    row.addView(View(this), LinearLayout.LayoutParams(0, dp(43), 1f))
+                }
+                content.addView(row)
+            }
+        } else {
+            items.forEach { snippet ->
+                content.addView(actionButton("${snippet.title}   ·   ${snippet.preview}") {
+                    currentInputConnection?.commitText(snippet.text, 1)
+                    codeMode = false
+                    setInputView(buildKeyboard())
+                }, LinearLayout.LayoutParams(-1, dp(42)).apply {
+                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                })
+            }
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(content)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(TextView(this).apply {
+            text = "با انتخاب هر مورد، متن آن در محل تایپ درج می‌شود."
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(if (light) Color.GRAY else Color.LTGRAY)
+        }, LinearLayout.LayoutParams(-1, dp(22)))
+        root.addView(View(this), LinearLayout.LayoutParams(-1, dp(30)))
+        return root
     }
 
     private fun buildSettingsPanel(root: LinearLayout): View {
