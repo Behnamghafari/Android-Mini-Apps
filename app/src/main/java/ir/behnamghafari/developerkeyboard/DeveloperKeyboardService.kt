@@ -360,7 +360,6 @@ class DeveloperKeyboardService : InputMethodService() {
                     Toast.makeText(this, "ترجمه در فیلدهای رمز عبور غیرفعال است.", Toast.LENGTH_SHORT).show()
                     return
                 }
-                mouseMode = false
                 clipboardMode = false
                 translatorMode = true
                 val selected = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
@@ -374,7 +373,6 @@ class DeveloperKeyboardService : InputMethodService() {
                 setInputView(buildKeyboard())
             }
             "بازگشت" -> {
-                mouseMode = false
                 clipboardMode = false
                 translatorMode = false
                 setInputView(buildKeyboard())
@@ -498,7 +496,7 @@ class DeveloperKeyboardService : InputMethodService() {
         if (word == activeSpellWord) return
         activeSpellWord = word
         spellSuggestions = personalLexicon.suggestions(word, if (isEnglish) "en" else "fa")
-        if (!mouseMode && !clipboardMode && !translatorMode) setInputView(buildKeyboard())
+        if (!clipboardMode && !translatorMode) setInputView(buildKeyboard())
         val sequence = ++spellRequestSequence
         pendingSpellWords[sequence] = word
         pendingSpellWords.keys.filter { it < sequence - 8 }.forEach { pendingSpellWords.remove(it) }
