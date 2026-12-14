@@ -18,6 +18,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -325,7 +326,14 @@ class DeveloperKeyboardService : InputMethodService() {
                 }
                 setOnTouchListener { _, event ->
                     when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> { repeating = true; handleKey(key); mainHandler.postDelayed(repeatAction, 330L); true }
+                        MotionEvent.ACTION_DOWN -> {
+                            repeating = !hasActiveSelection()
+                            handleKey(key)
+                            // A selected range is a single delete operation. Do not
+                            // continue auto-repeat and erase text after the selection.
+                            if (repeating) mainHandler.postDelayed(repeatAction, 330L)
+                            true
+                        }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { repeating = false; mainHandler.removeCallbacks(repeatAction); true }
                         else -> true
                     }
@@ -461,15 +469,14 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             "↵" -> { sendModifiedKey(KeyEvent.KEYCODE_ENTER); clearOneShotModifiers() }
             "⌫" -> {
-                // A selected range must be replaced with empty text; deleting around
-                // the cursor alone leaves the selection untouched in many editors.
-                val selectedText = connection.getSelectedText(0)
-                if (!selectedText.isNullOrEmpty()) {
-                    connection.commitText("", 1)
+                // Send the platform Backspace key so the target editor applies its
+                // native selection-deletion behavior (including reversed selections).
+                if (hasActiveSelection()) {
+                    sendCaretKey(KeyEvent.KEYCODE_DEL)
                 } else if (control) {
                     deletePreviousWord()
                 } else {
-                    connection.deleteSurroundingTextInCodePoints(1, 0)
+                    sendCaretKey(KeyEvent.KEYCODE_DEL)
                 }
                 clearOneShotModifiers()
             }
@@ -789,6 +796,19 @@ class DeveloperKeyboardService : InputMethodService() {
             .putString("history", array.toString())
             .putStringSet("pinned", pinnedClips.toSet())
             .apply()
+    }
+
+    private fun hasActiveSelection(): Boolean {
+        val connection = currentInputConnection ?: return false
+        val extracted = try {
+            connection.getExtractedText(ExtractedTextRequest(), 0)
+        } catch (_: Exception) {
+            null
+        }
+        if (extracted != null && extracted.selectionStart >= 0 && extracted.selectionEnd >= 0) {
+            return extracted.selectionStart != extracted.selectionEnd
+        }
+        return try { !connection.getSelectedText(0).isNullOrEmpty() } catch (_: Exception) { false }
     }
 
     private fun deletePreviousWord() {
