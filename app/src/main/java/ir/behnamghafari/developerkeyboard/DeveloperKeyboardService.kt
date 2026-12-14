@@ -416,7 +416,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 "Redo" -> "↷"
                 "ترجمه" -> "文"
                 "ایموجی" -> "😊"
-                "کد" -> "</>"
+                "کد" -> "{}"
                 "تنظیمات" -> "⚙"
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
                 "Shift" -> "Shift"
