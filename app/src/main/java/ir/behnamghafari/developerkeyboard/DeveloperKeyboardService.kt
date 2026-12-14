@@ -103,8 +103,10 @@ class DeveloperKeyboardService : InputMethodService() {
             val language = if (isEnglish) "en" else "fa"
             val localCorrections = SpellCorrection.suggestions(requestedWord, language)
             val learnedSuggestions = personalLexicon?.suggestions(requestedWord, language).orEmpty()
+            val dismissed = keyboardPrefs.getStringSet("dismissed_spell_suggestions_$language", emptySet()).orEmpty()
             val suggestions = (localCorrections + systemSuggestions + learnedSuggestions)
                 .filter { it.isNotBlank() && !it.equals(requestedWord, ignoreCase = true) }
+                .filterNot { candidate -> dismissed.any { it.equals(candidate, ignoreCase = true) } }
                 .distinct().take(3)
             mainHandler.post {
                 if (info.sequence != spellRequestSequence || requestedWord != activeSpellWord || clipboardMode || translatorMode) return@post
@@ -207,6 +209,7 @@ class DeveloperKeyboardService : InputMethodService() {
         if (settingsMode) return buildSettingsPanel(root)
         if (emojiMode) return buildEmojiPanel(root)
         if (codeMode) return buildCodePanel(root)
+        if (numberMode) return buildNumericKeyboard(root)
         if (translatorMode) addTranslatorPanel(root)
 
         // Gboard-inspired compact toolbar: the actions remain our own native features.
@@ -252,6 +255,35 @@ class DeveloperKeyboardService : InputMethodService() {
         )
 
         // Keep Android's own IME navigation strip visible below the keyboard.
+        root.addView(View(this), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(30)
+        ))
+        return root
+    }
+
+    private fun buildNumericKeyboard(root: LinearLayout): View {
+        val digits = if (isEnglish) "0123456789".map { it.toString() }
+            else "۰۱۲۳۴۵۶۷۸۹".map { it.toString() }
+        val rows = if (!extraSymbols) listOf(
+            listOf(digits[7], digits[8], digits[9], "÷"),
+            listOf(digits[4], digits[5], digits[6], "×"),
+            listOf(digits[1], digits[2], digits[3], "−"),
+            listOf("(", digits[0], ")", "+"),
+            listOf("%", ".", ",", "=")
+        ) else listOf(
+            listOf("√", "π", "^", "±"),
+            listOf("€", "$", "£", "¥"),
+            listOf(":", ";", "%", "‰"),
+            listOf("[", "]", "{", "}"),
+            listOf("#", "*", "/", "°")
+        )
+        rows.forEach { row -> addWeightedKeyRow(root, row, height = 43, symbolRow = true) }
+        addWeightedKeyRow(
+            root,
+            listOf("ABC", if (extraSymbols) "#?=" else "#+=", "🌐", "Space", "⌫", "↵"),
+            height = 46,
+            bottom = true
+        )
         root.addView(View(this), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(30)
         ))
@@ -587,14 +619,19 @@ class DeveloperKeyboardService : InputMethodService() {
             "Shift" -> { shift = !shift; setInputView(buildKeyboard()) }
             "Alt" -> { alt = !alt; setInputView(buildKeyboard()) }
             "Space" -> {
+                val word = if (!isPasswordField()) {
+                    connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+                        .takeLastWhile { it.isLetterOrDigit() || it == '_' || it == '-' }
+                } else ""
                 if (!isPasswordField()) {
                     val before = connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
-                    val word = before.takeLastWhile { it.isLetter() || it == '_' || it == '-' }
                     val language = if (isEnglish) "en" else "fa"
                     personalLexicon?.learn(word, language)
                     val previous = before.dropLast(word.length).trimEnd().takeLastWhile { it.isLetter() }
                     if (previous.isNotBlank()) personalLexicon?.learnNext(previous, word, language)
+                    val dismissed = keyboardPrefs.getStringSet("dismissed_spell_suggestions_$language", emptySet()).orEmpty()
                     spellSuggestions = personalLexicon?.suggestionsAfter(word, language).orEmpty()
+                        .filterNot { candidate -> dismissed.any { it.equals(candidate, ignoreCase = true) } }
                     activeSpellWord = ""
                 }
                 val personalSnippet = if (!isPasswordField()) findPersonalCodeSnippet(word) else null
@@ -723,8 +760,11 @@ class DeveloperKeyboardService : InputMethodService() {
         if (word == activeSpellWord) return
         activeSpellWord = word
         val language = if (isEnglish) "en" else "fa"
+        val dismissed = keyboardPrefs.getStringSet("dismissed_spell_suggestions_$language", emptySet()).orEmpty()
         spellSuggestions = (SpellCorrection.suggestions(word, language) +
-            personalLexicon?.suggestions(word, language).orEmpty()).distinct().take(3)
+            personalLexicon?.suggestions(word, language).orEmpty())
+            .filterNot { candidate -> dismissed.any { it.equals(candidate, ignoreCase = true) } }
+            .distinct().take(3)
         if (!clipboardMode && !translatorMode) setInputView(buildKeyboard())
         val sequence = ++spellRequestSequence
         pendingSpellWords[sequence] = word
@@ -745,7 +785,19 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun addSuggestionRow(root: LinearLayout) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         spellSuggestions.take(3).forEach { suggestion ->
-            row.addView(actionButton(suggestion) { replaceCurrentWord(suggestion) },
+            val suggestionButton = actionButton(suggestion) { replaceCurrentWord(suggestion) }
+            suggestionButton.setOnLongClickListener {
+                val language = if (isEnglish) "en" else "fa"
+                val key = "dismissed_spell_suggestions_$language"
+                val dismissed = keyboardPrefs.getStringSet(key, emptySet()).orEmpty().toMutableSet()
+                dismissed.add(suggestion.lowercase(Locale.ROOT))
+                keyboardPrefs.edit().putStringSet(key, dismissed).apply()
+                spellSuggestions = spellSuggestions.filterNot { it.equals(suggestion, ignoreCase = true) }
+                setInputView(buildKeyboard())
+                Toast.makeText(this, "این پیشنهاد حذف شد", Toast.LENGTH_SHORT).show()
+                true
+            }
+            row.addView(suggestionButton,
                 LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(3), dp(1), dp(3), dp(1)) })
         }
         root.addView(row, LinearLayout.LayoutParams(-1, dp(36)))
