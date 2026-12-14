@@ -143,10 +143,11 @@ class DeveloperKeyboardService : InputMethodService() {
         if (translatorMode) addTranslatorPanel(root)
         if (spellSuggestions.isNotEmpty() && !translatorMode) addSuggestionRow(root)
 
-        if (numberMode) addWeightedKeyRow(root, numberRow, height = 32, symbolRow = true)
-        primarySymbolRows.forEach { row -> addWeightedKeyRow(root, row, height = 32, symbolRow = true) }
+        if (numberMode) addWeightedKeyRow(root, numberRow, height = 36, symbolRow = true)
+        // Keep the coding symbols tucked away until #+= is enabled.
         if (extraSymbols) {
-            addWeightedKeyRow(root, extraSymbolRow, height = 32, symbolRow = true)
+            primarySymbolRows.forEach { row -> addWeightedKeyRow(root, row, height = 36, symbolRow = true) }
+            addWeightedKeyRow(root, extraSymbolRow, height = 36, symbolRow = true)
         }
 
         val letterRows = if (isEnglish) listOf(
@@ -158,14 +159,14 @@ class DeveloperKeyboardService : InputMethodService() {
             listOf("ش", "س", "ی", "ب", "ل", "ا", "ت", "ن", "م", "ک", "گ"),
             listOf("ظ", "ط", "ز", "ر", "ذ", "د", "پ", "و")
         )
-        letterRows.forEach { row -> addWeightedKeyRow(root, row.map { if (shift && isEnglish) it.uppercase() else it }, height = 40) }
+        letterRows.forEach { row -> addWeightedKeyRow(root, row.map { if (shift && isEnglish) it.uppercase() else it }, height = 45) }
 
-        addScrollableKeyRow(root, listOf("Undo", "Redo", "Mouse", "Clip", "ترجمه", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
-            height = 32, keyWidth = 48, utility = true)
+        addScrollableKeyRow(root, listOf("Undo", "Redo", "Mouse", "Clip", "ترجمه", "↵", "⌫", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+            height = 36, keyWidth = 46, utility = true)
 
         val numberLabel = if (numberMode) "ABC" else "123"
         val symbolLabel = if (extraSymbols) "#?=" else "#+="
-        addWeightedKeyRow(root, listOf(numberLabel, symbolLabel, "🌐", "Space", "↵", "⌫"), height = 40, bottom = true)
+        addWeightedKeyRow(root, listOf(numberLabel, symbolLabel, "🌐", "Space"), height = 46, bottom = true)
 
         // Lift app keys above Android's IME switcher and hide-keyboard controls.
         root.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
@@ -184,9 +185,9 @@ class DeveloperKeyboardService : InputMethodService() {
         }
         keys.forEach { key ->
             val weight = when (key) {
-                "Space" -> 1.8f
+                "Space" -> 3.4f
                 "Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc" -> 1.1f
-                "⌫", "↵", "🌐", "123", "ABC", "#+=", "#?=" -> 1.15f
+                "⌫", "↵", "🌐", "123", "ABC", "#+=", "#?=" -> 1.2f
                 else -> 1f
             }
             row.addView(
@@ -246,10 +247,10 @@ class DeveloperKeyboardService : InputMethodService() {
             textSize = when {
                 bottom && key == "Space" -> 11f
                 symbol && key.length > 1 -> 15f
-                symbol -> 17f
-                utility -> 12f
+                symbol -> 18f
+                utility -> 13f
                 key.length > 3 -> 12f
-                else -> 16f
+                else -> 18f
             }
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
