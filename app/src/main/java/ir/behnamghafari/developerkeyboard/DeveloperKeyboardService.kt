@@ -153,8 +153,12 @@ class DeveloperKeyboardService : InputMethodService() {
         )
         letterRows.forEach { row -> addWeightedKeyRow(root, row.map { if (shift && isEnglish) it.uppercase() else it }, height = 45) }
 
-        addScrollableKeyRow(root, listOf("Undo", "Redo", "Clip", "ترجمه", "Ctrl", "Shift", "⌫", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→", "↵"),
-            height = 40, keyWidth = 46, utility = true)
+        addScrollableKeyRowWithPinnedDelete(
+            root,
+            listOf("Undo", "Redo", "Clip", "ترجمه", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→", "↵"),
+            height = 40,
+            keyWidth = 46
+        )
 
         val numberLabel = if (numberMode) "ABC" else "123"
         val symbolLabel = if (extraSymbols) "#?=" else "#+="
@@ -193,6 +197,51 @@ class DeveloperKeyboardService : InputMethodService() {
         }
         root.addView(row, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(height + 2)
+        ))
+    }
+
+    private fun addScrollableKeyRowWithPinnedDelete(
+        root: LinearLayout,
+        keys: List<String>,
+        height: Int,
+        keyWidth: Int
+    ) {
+        // Keep the delete key anchored to the physical right edge. Only the
+        // remaining utility keys participate in horizontal scrolling.
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val scroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isFillViewport = false
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val scrollContent = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        keys.forEach { key ->
+            scrollContent.addView(
+                createButton(key, symbol = false, utility = true, bottom = false),
+                LinearLayout.LayoutParams(dp(keyWidth), dp(height)).apply {
+                    setMargins(dp(1), dp(1), dp(1), dp(1))
+                }
+            )
+        }
+        scroll.addView(scrollContent)
+        row.addView(scroll, LinearLayout.LayoutParams(0, dp(height + 2), 1f))
+        row.addView(
+            createButton("⌫", symbol = false, utility = true, bottom = false),
+            LinearLayout.LayoutParams(dp(keyWidth + 22), dp(height)).apply {
+                setMargins(dp(1), dp(1), dp(1), dp(1))
+            }
+        )
+        root.addView(row, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(height + 3)
         ))
     }
 
