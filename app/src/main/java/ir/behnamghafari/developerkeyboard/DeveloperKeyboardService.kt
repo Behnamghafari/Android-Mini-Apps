@@ -68,6 +68,9 @@ class DeveloperKeyboardService : InputMethodService() {
     private val clipboardTimestamps = mutableMapOf<String, Long>()
     private var clipboardSearchQuery = ""
     private var settingsMode = false
+    private var emojiMode = false
+    private var emojiCategory = "اخیر"
+    private var emojiQuery = ""
     private var personalLexicon: PersonalLexicon? = null
     private var unlockReceiverRegistered = false
     private val unlockReceiver = object : BroadcastReceiver() {
@@ -188,12 +191,13 @@ class DeveloperKeyboardService : InputMethodService() {
 
         if (clipboardMode) return buildClipboardKeyboard(root)
         if (settingsMode) return buildSettingsPanel(root)
+        if (emojiMode) return buildEmojiPanel(root)
         if (translatorMode) addTranslatorPanel(root)
 
         // Gboard-inspired compact toolbar: the actions remain our own native features.
         addScrollableKeyRow(
             root,
-            listOf("Clip", "Undo", "Redo", "ترجمه", "تنظیمات", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+            listOf("Clip", "Undo", "Redo", "ایموجی", "ترجمه", "تنظیمات", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
             height = 39,
             keyWidth = 43,
             utility = true
@@ -360,6 +364,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 "Undo" -> "↶"
                 "Redo" -> "↷"
                 "ترجمه" -> "文"
+                "ایموجی" -> "😊"
                 "تنظیمات" -> "⚙"
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
                 "Shift" -> "Shift"
@@ -374,7 +379,7 @@ class DeveloperKeyboardService : InputMethodService() {
             isAllCaps = false
             textSize = when {
                 bottom && key == "Space" -> 14f
-                utility && key in listOf("Clip", "Undo", "Redo", "ترجمه", "تنظیمات") -> 21f
+                utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "ترجمه", "تنظیمات") -> 21f
                 utility -> 12f
                 symbol && key.length > 1 -> 15f
                 symbol -> 17f
@@ -502,6 +507,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 setInputView(buildKeyboard())
             }
             "تنظیمات" -> { settingsMode = true; setInputView(buildKeyboard()) }
+            "ایموجی" -> { emojiMode = true; emojiCategory = "اخیر"; emojiQuery = ""; setInputView(buildKeyboard()) }
             "ترجمه" -> {
                 if (isPasswordField()) {
                     Toast.makeText(this, "ترجمه در فیلدهای رمز عبور غیرفعال است.", Toast.LENGTH_SHORT).show()
@@ -523,6 +529,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 clipboardMode = false
                 translatorMode = false
                 settingsMode = false
+                emojiMode = false
                 setInputView(buildKeyboard())
             }
             "🌐" -> {
@@ -697,6 +704,171 @@ class DeveloperKeyboardService : InputMethodService() {
         spellSuggestions = personalLexicon?.suggestionsAfter(word, language).orEmpty()
         activeSpellWord = ""
         setInputView(buildKeyboard())
+    }
+
+
+    private fun emojiCategories(): LinkedHashMap<String, List<String>> = linkedMapOf(
+        "اخیر" to recentEmojis(),
+        "صورت" to "😀 😃 😄 😁 😆 😅 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🫡 🤐 🤨 😐 😑 😶 🫥 😏 😒 🙄 😬 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 🤯 🥳 🥸 😎 🤓 🧐 😕 🫤 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱".split(" "),
+        "قلب" to "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 🩷 🩵 🩶 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟".split(" "),
+        "دست" to "👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💪 🦾".split(" "),
+        "حیوان" to "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐻‍❄️ 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐒 🐔 🐧 🐦 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🪱 🦋 🐌 🐞 🐜 🕷️ 🦂 🐢 🐍 🦎 🐙 🦑 🦀 🐠 🐟 🐬 🐳 🦈 🐊".split(" "),
+        "غذا" to "🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🥑 🍆 🥦 🥬 🥒 🌶️ 🫑 🌽 🥕 🧄 🧅 🥔 🍠 🥐 🍞 🥖 🥨 🧀 🥚 🍳 🧈 🥞 🧇 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🌮 🌯 🥗 🍝 🍜 🍣 🍱 🍛 🍚 🍙 🍘 🍥 🥮 🍦 🍧 🍨 🍩 🍪 🎂 🍰 🧁 🍫 🍬 🍭 ☕ 🧋".split(" "),
+        "طبیعت" to "🌍 🌎 🌏 🌕 🌖 🌗 🌘 🌑 🌒 🌓 🌔 🌙 ⭐ 🌟 ✨ ⚡ ☄️ 💥 🔥 🌈 ☀️ 🌤️ ⛅ 🌧️ ⛈️ ❄️ ☃️ 🌊 💧 🌱 🌿 ☘️ 🍀 🌵 🌴 🌳 🌲 🌷 🌹 🥀 🌺 🌸 🌼 🌻".split(" "),
+        "فعالیت" to "⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥅 🏒 🏑 🥍 🏏 🏹 🎣 🤿 🥊 🥋 🎽 🛹 🛼 🛷 ⛸️ 🥌 🎿 ⛷️ 🏂 🏋️ 🤼 🤸 ⛹️ 🤺 🏇 🧘 🏄 🏊 🚴".split(" "),
+        "اشیا" to "⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 💽 💾 💿 📷 📸 🎥 📺 📻 🎙️ 🎧 🎤 🔋 🔌 💡 🔦 🕯️ 📚 📖 ✏️ 🖊️ 📝 📌 📎 🔒 🔑 🔨 ⚙️ 🧰 🧲 💰 💳 🎁 🎈 🎉 🎊 🏆 🥇 🧸 🪄".split(" "),
+        "پرچم" to "🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🏳️‍⚧️ 🇮🇷 🇩🇪 🇺🇸 🇬🇧 🇫🇷 🇮🇹 🇪🇸 🇹🇷 🇯🇵 🇨🇦 🇦🇪 🇸🇦 🇮🇶 🇦🇫 🇵🇰 🇮🇳 🇧🇷 🇷🇺 🇺🇦".split(" ")
+    )
+
+    private fun recentEmojis(): List<String> =
+        keyboardPrefs.getString("recent_emojis", "").orEmpty().split("|").filter { it.isNotBlank() }
+
+    private fun rememberEmoji(emoji: String) {
+        val recent = (listOf(emoji) + recentEmojis().filterNot { it == emoji }).take(36)
+        keyboardPrefs.edit().putString("recent_emojis", recent.joinToString("|")).apply()
+    }
+
+    private fun buildEmojiPanel(root: LinearLayout): View {
+        val light = keyboardPrefs.getBoolean("light_theme", false)
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heading.addView(actionButton("بازگشت") {
+            emojiMode = false
+            emojiQuery = ""
+            setInputView(buildKeyboard())
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        heading.addView(TextView(this).apply {
+            text = "ایموجی‌ها"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(if (light) Color.DKGRAY else Color.WHITE)
+        }, LinearLayout.LayoutParams(0, dp(38), 3f))
+        heading.addView(actionButton("⌫") {
+            currentInputConnection?.deleteSurroundingTextInCodePoints(1, 0)
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        root.addView(heading)
+
+        val search = EditText(this).apply {
+            hint = "جست‌وجوی ایموجی (مثلاً قلب)"
+            textSize = 13f
+            singleLine = true
+            setTextColor(if (light) Color.DKGRAY else Color.WHITE)
+            setHintTextColor(if (light) Color.GRAY else Color.LTGRAY)
+            setPadding(dp(10), 0, dp(10), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(if (light) Color.WHITE else Color.rgb(55, 58, 62))
+            }
+            setText(emojiQuery)
+        }
+        root.addView(search, LinearLayout.LayoutParams(-1, dp(40)).apply {
+            setMargins(dp(3), dp(3), dp(3), dp(4))
+        })
+
+        val categoriesScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val categories = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        emojiCategories().keys.forEach { category ->
+            categories.addView(actionButton(category) {
+                emojiCategory = category
+                populateEmojiGrid(grid, visibleEmojis(search.text.toString()))
+            }, LinearLayout.LayoutParams(-2, dp(34)).apply {
+                setMargins(dp(2), dp(1), dp(2), dp(3))
+            })
+        }
+        categoriesScroll.addView(categories)
+        root.addView(categoriesScroll)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(grid)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        populateEmojiGrid(grid, visibleEmojis(emojiQuery))
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                emojiQuery = s?.toString().orEmpty()
+                populateEmojiGrid(grid, visibleEmojis(emojiQuery))
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        root.addView(TextView(this).apply {
+            text = "برای درج، روی ایموجی بزن"
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(if (light) Color.GRAY else Color.LTGRAY)
+        }, LinearLayout.LayoutParams(-1, dp(20)))
+        return root
+    }
+
+    private fun visibleEmojis(query: String): List<String> {
+        val categories = emojiCategories()
+        if (query.isBlank()) return categories[emojiCategory].orEmpty()
+        val normalized = query.trim().lowercase(Locale.ROOT)
+        val terms = mapOf(
+            "قلب" to listOf("❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "🩷", "🩵", "💔", "💕", "💖"),
+            "خنده" to listOf("😀", "😃", "😄", "😁", "😆", "😂", "🤣", "😊", "😅"),
+            "غمگین" to listOf("🙁", "☹️", "😢", "😭", "😞", "😔", "🥺"),
+            "عشق" to listOf("🥰", "😍", "😘", "💕", "💗", "💘", "❤️"),
+            "آتش" to listOf("🔥", "❤️‍🔥"),
+            "خنده دار" to listOf("😂", "🤣", "😜", "🤪", "😹")
+        )
+        return terms.entries.firstOrNull { normalized.contains(it.key) }?.value
+            ?: categories.values.flatten().distinct()
+    }
+
+    private fun populateEmojiGrid(container: LinearLayout, emojis: List<String>) {
+        container.removeAllViews()
+        if (emojis.isEmpty()) {
+            container.addView(TextView(this).apply {
+                text = "هنوز ایموجی‌ای استفاده نشده"
+                gravity = Gravity.CENTER
+                setPadding(0, dp(18), 0, dp(18))
+                setTextColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.GRAY else Color.LTGRAY)
+            })
+            return
+        }
+        emojis.chunked(8).forEach { rowEmojis ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            rowEmojis.forEach { emoji ->
+                val button = Button(this).apply {
+                    text = emoji
+                    textSize = 25f
+                    isAllCaps = false
+                    minWidth = 0
+                    minimumWidth = 0
+                    minHeight = 0
+                    minimumHeight = 0
+                    setPadding(0, 0, 0, 0)
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        setColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.WHITE else Color.rgb(48, 51, 56))
+                    }
+                    setOnClickListener {
+                        currentInputConnection?.commitText(emoji, 1)
+                        rememberEmoji(emoji)
+                        emojiCategory = "اخیر"
+                    }
+                }
+                row.addView(button, LinearLayout.LayoutParams(0, dp(43), 1f).apply {
+                    setMargins(dp(2), dp(2), dp(2), dp(2))
+                })
+            }
+            repeat(8 - rowEmojis.size) {
+                row.addView(View(this), LinearLayout.LayoutParams(0, dp(43), 1f))
+            }
+            container.addView(row)
+        }
     }
 
     private fun buildSettingsPanel(root: LinearLayout): View {
