@@ -38,6 +38,10 @@ import android.os.Handler
 import android.os.Looper
 import java.util.Locale
 import android.widget.Button
+import android.widget.EditText
+import android.widget.SeekBar
+import android.text.Editable
+import android.text.TextWatcher
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 
@@ -59,6 +63,10 @@ class DeveloperKeyboardService : InputMethodService() {
     private val pendingSpellWords = mutableMapOf<Int, String>()
     private var clipboardManager: ClipboardManager? = null
     private var clipboardPrefs: SharedPreferences? = null
+    private val keyboardPrefs by lazy { createDeviceProtectedStorageContext().getSharedPreferences("keyboard_settings", MODE_PRIVATE) }
+    private val clipboardTimestamps = mutableMapOf<String, Long>()
+    private var clipboardSearchQuery = ""
+    private var settingsMode = false
     private var personalLexicon: PersonalLexicon? = null
     private var unlockReceiverRegistered = false
     private val unlockReceiver = object : BroadcastReceiver() {
@@ -87,7 +95,8 @@ class DeveloperKeyboardService : InputMethodService() {
                 val current = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
                     .takeLastWhile { it.isLetter() }
                 if (!current.equals(requestedWord, ignoreCase = true)) return@post
-                spellSuggestions = emptyList()
+                spellSuggestions = suggestions
+                setInputView(buildKeyboard())
             }
         }
         override fun onGetSentenceSuggestions(results: Array<android.view.textservice.SentenceSuggestionsInfo>) = Unit
@@ -173,20 +182,23 @@ class DeveloperKeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.BOTTOM
             setPadding(dp(4), dp(3), dp(4), 0)
-            setBackgroundColor(Color.rgb(32, 33, 36))
+            setBackgroundColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.rgb(235, 237, 240) else Color.rgb(32, 33, 36))
         }
 
         if (clipboardMode) return buildClipboardKeyboard(root)
+        if (settingsMode) return buildSettingsPanel(root)
         if (translatorMode) addTranslatorPanel(root)
 
         // Gboard-inspired compact toolbar: the actions remain our own native features.
         addScrollableKeyRow(
             root,
-            listOf("Clip", "Undo", "Redo", "ترجمه", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+            listOf("Clip", "Undo", "Redo", "ترجمه", "تنظیمات", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
             height = 39,
             keyWidth = 43,
             utility = true
         )
+
+        if (spellSuggestions.isNotEmpty()) addSuggestionRow(root)
 
         addWeightedKeyRow(root, if (numberMode) primarySymbolRows.first() else numberRow,
             height = 36, symbolRow = true)
@@ -195,6 +207,7 @@ class DeveloperKeyboardService : InputMethodService() {
             addWeightedKeyRow(root, extraSymbolRow, height = 36, symbolRow = true)
         }
 
+        val keyHeight = keyboardPrefs.getInt("key_height", 46).coerceIn(36, 58)
         val letterRows = if (isEnglish) listOf(
             listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
             listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
@@ -206,7 +219,7 @@ class DeveloperKeyboardService : InputMethodService() {
         )
         letterRows.forEachIndexed { index, row ->
             val displayed = row.map { if (shift && isEnglish && it.length == 1) it.uppercase() else it }
-            addWeightedKeyRow(root, displayed, height = if (index == 2) 45 else 46)
+            addWeightedKeyRow(root, displayed, height = if (index == 2) keyHeight - 1 else keyHeight)
         }
 
         val numberLabel = if (numberMode) "ABC" else "123"
@@ -252,8 +265,12 @@ class DeveloperKeyboardService : InputMethodService() {
                 }
             )
         }
+        val gap = keyboardPrefs.getInt("key_gap", 2).coerceIn(0, 5)
+        for (index in 0 until row.childCount) {
+            (row.getChildAt(index).layoutParams as? LinearLayout.LayoutParams)?.setMargins(dp(gap), dp(gap), dp(gap), dp(gap))
+        }
         root.addView(row, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(height + 2)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(height + 2 + gap * 2)
         ))
     }
 
@@ -334,6 +351,7 @@ class DeveloperKeyboardService : InputMethodService() {
     }
 
     private fun createButton(key: String, symbol: Boolean, utility: Boolean, bottom: Boolean): Button {
+        val lightTheme = keyboardPrefs.getBoolean("light_theme", false)
         val isModifier = key in listOf("Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc", "⌫", "↵", "🌐", "←", "↑", "↓", "→")
         return Button(this).apply {
             text = when (key) {
@@ -341,6 +359,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 "Undo" -> "↶"
                 "Redo" -> "↷"
                 "ترجمه" -> "文"
+                "تنظیمات" -> "⚙"
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
                 "Shift" -> if (shift) "⇧" else "⇧"
                 "Alt" -> if (alt) "ALT" else "Alt"
@@ -354,14 +373,14 @@ class DeveloperKeyboardService : InputMethodService() {
             isAllCaps = false
             textSize = when {
                 bottom && key == "Space" -> 14f
-                utility && key in listOf("Clip", "Undo", "Redo", "ترجمه") -> 21f
+                utility && key in listOf("Clip", "Undo", "Redo", "ترجمه", "تنظیمات") -> 21f
                 utility -> 12f
                 symbol && key.length > 1 -> 15f
                 symbol -> 17f
                 key.length > 3 -> 12f
-                else -> 19f
+                else -> keyboardPrefs.getInt("key_text", 19).coerceIn(14, 24).toFloat()
             }
-            setTextColor(if (utility) Color.rgb(218, 220, 224) else if (bottom && key == "↵") Color.rgb(32, 33, 36) else Color.WHITE)
+            setTextColor(if (lightTheme) Color.rgb(35, 38, 42) else if (utility) Color.rgb(218, 220, 224) else if (bottom && key == "↵") Color.rgb(32, 33, 36) else Color.WHITE)
             setTypeface(typeface, if (utility) Typeface.NORMAL else Typeface.BOLD)
             setPadding(0, 0, 0, 0)
             minWidth = 0
@@ -375,6 +394,9 @@ class DeveloperKeyboardService : InputMethodService() {
                     when {
                         utility -> Color.TRANSPARENT
                         bottom && key == "↵" -> Color.rgb(168, 199, 250)
+                        lightTheme && bottom && key == "Space" -> Color.rgb(210, 214, 220)
+                        lightTheme && (isModifier || bottom) -> Color.rgb(190, 196, 204)
+                        lightTheme -> Color.WHITE
                         bottom && key == "Space" -> Color.rgb(60, 64, 67)
                         bottom && key in listOf("123", "ABC", "#+=", "#?=", "🌐") -> Color.rgb(80, 83, 87)
                         isModifier -> Color.rgb(95, 99, 104)
@@ -478,6 +500,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 captureClipboard()
                 setInputView(buildKeyboard())
             }
+            "تنظیمات" -> { settingsMode = true; setInputView(buildKeyboard()) }
             "ترجمه" -> {
                 if (isPasswordField()) {
                     Toast.makeText(this, "ترجمه در فیلدهای رمز عبور غیرفعال است.", Toast.LENGTH_SHORT).show()
@@ -498,6 +521,7 @@ class DeveloperKeyboardService : InputMethodService() {
             "بازگشت" -> {
                 clipboardMode = false
                 translatorMode = false
+                settingsMode = false
                 setInputView(buildKeyboard())
             }
             "🌐" -> {
@@ -523,10 +547,15 @@ class DeveloperKeyboardService : InputMethodService() {
                 if (!isPasswordField()) {
                     val before = connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
                     val word = before.takeLastWhile { it.isLetter() || it == '_' || it == '-' }
-                    personalLexicon?.learn(word, if (isEnglish) "en" else "fa")
+                    val language = if (isEnglish) "en" else "fa"
+                    personalLexicon?.learn(word, language)
+                    val previous = before.dropLast(word.length).trimEnd().takeLastWhile { it.isLetter() }
+                    if (previous.isNotBlank()) personalLexicon?.learnNext(previous, word, language)
+                    spellSuggestions = personalLexicon?.suggestionsAfter(word, language).orEmpty()
+                    activeSpellWord = ""
                 }
                 connection.commitText(" ", 1)
-                clearSpellSuggestions()
+                if (spellSuggestions.isNotEmpty()) setInputView(buildKeyboard()) else clearSpellSuggestions()
                 clearOneShotModifiers()
             }
             "Tab" -> {
@@ -642,6 +671,88 @@ class DeveloperKeyboardService : InputMethodService() {
         val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
         connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
+    }
+
+    private fun addSuggestionRow(root: LinearLayout) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        spellSuggestions.take(3).forEach { suggestion ->
+            row.addView(actionButton(suggestion) { replaceCurrentWord(suggestion) },
+                LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(3), dp(1), dp(3), dp(1)) })
+        }
+        root.addView(row, LinearLayout.LayoutParams(-1, dp(36)))
+    }
+
+    private fun replaceCurrentWord(word: String) {
+        val connection = currentInputConnection ?: return
+        val before = connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+        val current = before.takeLastWhile { it.isLetter() }
+        if (current.isNotEmpty()) connection.deleteSurroundingText(current.length, 0)
+        connection.commitText(if (current.isEmpty()) "$word " else word, 1)
+        personalLexicon?.learn(word, if (isEnglish) "en" else "fa")
+        clearSpellSuggestions()
+    }
+
+    private fun buildSettingsPanel(root: LinearLayout): View {
+        val heading = TextView(this).apply {
+            text = "تنظیمات کیبورد"; textSize = 17f; gravity = Gravity.CENTER
+            setTextColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.DKGRAY else Color.WHITE); setPadding(0, dp(6), 0, dp(8))
+        }
+        root.addView(heading, LinearLayout.LayoutParams(-1, dp(38)))
+        addSettingSeekBar(root, "ارتفاع کلیدها", "key_height", 36, 58, 46)
+        addSettingSeekBar(root, "فاصله کلیدها", "key_gap", 0, 5, 2)
+        addSettingSeekBar(root, "اندازه نوشته کلیدها", "key_text", 14, 24, 19)
+        val themeButton = actionButton(if (keyboardPrefs.getBoolean("light_theme", false)) "تم تیره" else "تم روشن") {
+            keyboardPrefs.edit().putBoolean("light_theme", !keyboardPrefs.getBoolean("light_theme", false)).apply()
+            setInputView(buildKeyboard())
+        }
+        root.addView(themeButton, LinearLayout.LayoutParams(-1, dp(38)).apply { setMargins(dp(5), dp(3), dp(5), dp(3)) })
+        val expiry = keyboardPrefs.getInt("clipboard_expiry_days", 30)
+        root.addView(TextView(this).apply {
+            text = "پاک‌سازی خودکار کلیپ‌بورد: ${if (expiry == 0) "خاموش" else "$expiry روز"}"
+            setTextColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.DKGRAY else Color.LTGRAY); textSize = 12f; gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1, dp(28)))
+        val expiryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        listOf(0 to "خاموش", 7 to "۷ روز", 30 to "۳۰ روز", 90 to "۹۰ روز").forEach { (days, label) ->
+            expiryRow.addView(actionButton(label) {
+                keyboardPrefs.edit().putInt("clipboard_expiry_days", days).apply()
+                purgeExpiredClipboard(); setInputView(buildKeyboard())
+            }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        }
+        root.addView(expiryRow)
+        root.addView(actionButton("بازگشت به کیبورد") { settingsMode = false; setInputView(buildKeyboard()) },
+            LinearLayout.LayoutParams(-1, dp(40)).apply { setMargins(dp(5), dp(6), dp(5), dp(3)) })
+        root.addView(View(this), LinearLayout.LayoutParams(-1, dp(24)))
+        return root
+    }
+
+    private fun addSettingSeekBar(root: LinearLayout, label: String, key: String, min: Int, max: Int, default: Int) {
+        val value = keyboardPrefs.getInt(key, default).coerceIn(min, max)
+        val line = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(2), dp(8), dp(2)) }
+        val caption = TextView(this).apply { text = "$label: $value"; setTextColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.DKGRAY else Color.WHITE); textSize = 12f }
+        val seek = SeekBar(this).apply {
+            this.max = max - min; progress = value - min
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val selected = min + progress
+                    caption.text = "$label: $selected"
+                    if (fromUser) keyboardPrefs.edit().putInt(key, selected).apply()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar?) { setInputView(buildKeyboard()) }
+            })
+        }
+        line.addView(caption); line.addView(seek)
+        root.addView(line, LinearLayout.LayoutParams(-1, dp(58)))
+    }
+
+    private fun purgeExpiredClipboard() {
+        val days = keyboardPrefs.getInt("clipboard_expiry_days", 30)
+        if (days <= 0) return
+        val cutoff = System.currentTimeMillis() - days * 24L * 60L * 60L * 1000L
+        val expired = clipboardHistory.filter { it !in pinnedClips && (clipboardTimestamps[it] ?: 0L) < cutoff }
+        clipboardHistory.removeAll(expired.toSet())
+        expired.forEach { clipboardTimestamps.remove(it) }
+        persistClipboard()
     }
 
     private fun addTranslatorPanel(root: LinearLayout) {
@@ -761,11 +872,31 @@ class DeveloperKeyboardService : InputMethodService() {
             persistClipboard()
             setInputView(buildKeyboard())
         }), LinearLayout.LayoutParams(0, dp(40), 2f))
+        header.addView(actionButton("تنظیمات", { clipboardMode = false; settingsMode = true; setInputView(buildKeyboard()) }),
+            LinearLayout.LayoutParams(0, dp(40), 1f))
         root.addView(header)
+        val search = EditText(this).apply {
+            hint = "جستجو در کلیپ‌بورد"; textSize = 13f; setSingleLine(true)
+            setTextColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.DKGRAY else Color.WHITE); setHintTextColor(Color.GRAY)
+            setPadding(dp(10), 0, dp(10), 0)
+            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.rgb(55, 60, 68)) }
+            setText(clipboardSearchQuery)
+        }
+        root.addView(search, LinearLayout.LayoutParams(-1, dp(40)).apply { setMargins(dp(4), dp(3), dp(4), dp(4)) })
         val scroll = ScrollView(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        addClipboardSection(content, "تاریخچه کپی", clipboardHistory.filter { it !in pinnedClips })
-        addClipboardSection(content, "موارد پین‌شده", pinnedClips.toList())
+        fun renderClipboard(query: String) {
+            content.removeAllViews()
+            val matches: (String) -> Boolean = { it.contains(query, ignoreCase = true) }
+            addClipboardSection(content, "تاریخچه کپی", clipboardHistory.filter { it !in pinnedClips && matches(it) })
+            addClipboardSection(content, "موارد پین‌شده", pinnedClips.filter(matches))
+        }
+        renderClipboard(clipboardSearchQuery)
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { clipboardSearchQuery = s?.toString().orEmpty(); renderClipboard(clipboardSearchQuery) }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
@@ -816,13 +947,13 @@ class DeveloperKeyboardService : InputMethodService() {
             text = label
             isAllCaps = false
             textSize = if (label.length > 12) 10f else 12f
-            setTextColor(Color.WHITE)
+            setTextColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.rgb(35, 38, 42) else Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
             minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
             setPadding(dp(2), 0, dp(2), 0)
             background = GradientDrawable().apply {
                 cornerRadius = dp(7).toFloat()
-                setColor(Color.rgb(55, 66, 83))
+                setColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.rgb(215, 220, 228) else Color.rgb(55, 66, 83))
             }
             setOnClickListener { action() }
         }
@@ -837,6 +968,8 @@ class DeveloperKeyboardService : InputMethodService() {
             if (text.isBlank()) return
             clipboardHistory.remove(text)
             clipboardHistory.add(0, text)
+            clipboardTimestamps[text] = System.currentTimeMillis()
+            purgeExpiredClipboard()
             while (clipboardHistory.size > 40) {
                 val removable = clipboardHistory.indexOfLast { it !in pinnedClips }
                 if (removable < 0) break
@@ -855,6 +988,9 @@ class DeveloperKeyboardService : InputMethodService() {
             val history = JSONArray(prefs.getString("history", "[]"))
             for (i in 0 until history.length()) history.optString(i).takeIf { it.isNotBlank() }?.let { clipboardHistory.add(it) }
             pinnedClips.addAll(prefs.getStringSet("pinned", emptySet()).orEmpty())
+            val timestamps = JSONObject(prefs.getString("timestamps", "{}"))
+            clipboardHistory.forEach { item -> clipboardTimestamps[item] = timestamps.optLong(item, System.currentTimeMillis()) }
+            purgeExpiredClipboard()
         } catch (_: JSONException) { }
     }
 
@@ -862,8 +998,11 @@ class DeveloperKeyboardService : InputMethodService() {
         val prefs = clipboardPrefs ?: return
         val array = JSONArray()
         clipboardHistory.forEach { array.put(it) }
+        val timestamps = JSONObject()
+        clipboardTimestamps.forEach { (item, time) -> timestamps.put(item, time) }
         prefs.edit()
             .putString("history", array.toString())
+            .putString("timestamps", timestamps.toString())
             .putStringSet("pinned", pinnedClips.toSet())
             .apply()
     }

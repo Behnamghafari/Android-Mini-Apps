@@ -32,7 +32,53 @@ class PersonalLexicon(private val preferences: SharedPreferences) {
         return rank(readEntries(), language, normalized, limit).map { it.word }
     }
 
+    fun learnNext(previousWord: String, nextWord: String, language: String) {
+        val previous = normalize(previousWord) ?: return
+        val next = normalize(nextWord) ?: return
+        val key = "$language:$previous"
+        val transitions = readTransitions().toMutableMap()
+        val words = transitions[key].orEmpty().toMutableMap()
+        words[next] = (words[next] ?: 0) + 1
+        transitions[key] = words
+        writeTransitions(transitions)
+    }
+
+    fun suggestionsAfter(previousWord: String, language: String, limit: Int = 3): List<String> {
+        val previous = normalize(previousWord) ?: return emptyList()
+        return readTransitions()["$language:$previous"].orEmpty().entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .take(limit).map { it.key }
+    }
+
     fun allEntries(): List<Entry> = readEntries()
+
+    private fun readTransitions(): Map<String, Map<String, Int>> = try {
+        val root = JSONObject(preferences.getString(KEY_TRANSITIONS, "{}"))
+        buildMap {
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val words = root.optJSONObject(key) ?: continue
+                val values = mutableMapOf<String, Int>()
+                val wordKeys = words.keys()
+                while (wordKeys.hasNext()) {
+                    val word = wordKeys.next()
+                    values[word] = words.optInt(word, 0).coerceAtLeast(0)
+                }
+                put(key, values)
+            }
+        }
+    } catch (_: Exception) { emptyMap() }
+
+    private fun writeTransitions(transitions: Map<String, Map<String, Int>>) {
+        val root = JSONObject()
+        transitions.forEach { (key, words) ->
+            val values = JSONObject()
+            words.forEach { (word, count) -> values.put(word, count) }
+            root.put(key, values)
+        }
+        preferences.edit().putString(KEY_TRANSITIONS, root.toString()).apply()
+    }
 
     private fun readEntries(): List<Entry> {
         return try {
@@ -63,6 +109,7 @@ class PersonalLexicon(private val preferences: SharedPreferences) {
 
     companion object {
         private const val KEY_ENTRIES = "learned_words_v1"
+        private const val KEY_TRANSITIONS = "learned_word_transitions_v1"
 
         fun normalize(raw: String): String? {
             val word = raw.trim().trimEnd('.', ',', '!', '?', ':', ';', ')', ']', '}', '"', '\'')
