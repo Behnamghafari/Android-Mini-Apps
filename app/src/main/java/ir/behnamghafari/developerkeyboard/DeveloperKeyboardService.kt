@@ -753,7 +753,7 @@ class DeveloperKeyboardService : InputMethodService() {
         val search = EditText(this).apply {
             hint = "جست‌وجوی ایموجی (مثلاً قلب)"
             textSize = 13f
-            singleLine = true
+            setSingleLine(true)
             setTextColor(if (light) Color.DKGRAY else Color.WHITE)
             setHintTextColor(if (light) Color.GRAY else Color.LTGRAY)
             setPadding(dp(10), 0, dp(10), 0)
