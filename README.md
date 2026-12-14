@@ -1,20 +1,50 @@
-# Android Mini Apps
+# کیبورد برنامه‌نویس (Developer Keyboard)
 
-A public monorepo for small, independent Android applications.
+کیبورد اندرویدی فارسی و انگلیسی با کلیدهای کاربردی برنامه‌نویسی، کلیپ‌بورد محلی و ابزارهای ویرایش متن.
 
-## Projects
+## نسخه فعلی توسعه
 
-| Branch | App | Status |
-|---|---|---|
-| `keyboard` | Persian/English developer keyboard (Android IME) | Initial scaffold |
+- نسخه: `1.1.14`
+- کد نسخه: `23`
+- شناسه برنامه: `ir.behnamghafari.developerkeyboard`
+- حداقل اندروید: Android 10 (API 29)
+- نسخه هدف: Android 15 (API 35)
 
-## Branch convention
+## امکانات
 
-Each app is developed on its own branch from `main`. Keep app-specific source, build configuration, tests, and documentation on that branch. `main` contains repository-wide documentation and shared conventions only.
+- چیدمان فارسی و انگلیسی و جابه‌جایی سریع زبان
+- ردیف اعداد و نمادهای برنامه‌نویسی
+- کلیدهای Ctrl، Alt، Shift، Tab، Esc، Home، End و جهت‌نما
+- Undo و Redo
+- کلیپ‌بورد با تاریخچه محلی، سنجاق‌کردن و حذف موارد
+- ترجمه اختیاری فارسی و انگلیسی با ارسال صریح متن به سرویس آنلاین Google
+- نگه‌داشتن کلیدهای «ا» و «ز» برای درج «آ» و «ژ»
+- تکرار سریع Backspace و تکرار فاصله با نگه‌داشتن Space
 
-## Development standards
+## نصب و فعال‌سازی
 
-- Kotlin for native Android apps.
-- Keep each app independently buildable.
-- Add tests and run validation before publishing APKs.
-- Document minimum Android version, permissions, and setup steps in each app branch.
+1. برنامه را نصب و باز کنید.
+2. «فعال‌سازی کیبورد» را بزنید و Developer Keyboard را در تنظیمات اندروید فعال کنید.
+3. به برنامه برگردید و «انتخاب کیبورد» را بزنید.
+4. Developer Keyboard را انتخاب کنید.
+
+## حریم خصوصی و مجوزها
+
+- مجوز `INTERNET` فقط برای ترجمه اختیاری آنلاین استفاده می‌شود.
+- تاریخچه کلیپ‌بورد و موارد سنجاق‌شده در حافظه خصوصی دستگاه نگهداری می‌شوند و به سرور سازنده ارسال نمی‌شوند.
+- متن فقط با اقدام صریح کاربر برای ترجمه به `translate.googleapis.com` ارسال می‌شود.
+- سیاست کامل: [`docs/privacy-policy.html`](docs/privacy-policy.html)
+
+## ساخت و آزمون
+
+GitHub Actions روی `main` و شاخه‌های توسعه، تست‌های واحد را اجرا می‌کند و APK آزمایشی و APK انتشارِ بدون امضا می‌سازد. APK بدون امضا برای انتشار در فروشگاه کافی نیست؛ نسخه نهایی باید با کلید انتشار اختصاصی همین برنامه امضا شود.
+
+```bash
+gradle --no-daemon testDebugUnitTest
+gradle --no-daemon assembleDebug
+gradle --no-daemon assembleRelease
+```
+
+## مجوزها
+
+این مخزن فعلاً مجوز متن‌باز مشخصی اعلام نکرده است. برای استفاده یا بازتوزیع کد، ابتدا مجوز پروژه را تعیین کنید.

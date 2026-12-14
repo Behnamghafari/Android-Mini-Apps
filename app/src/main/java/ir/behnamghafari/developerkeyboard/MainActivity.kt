@@ -13,22 +13,25 @@ import android.widget.TextView
 class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 48, 32, 32)
         }
         content.addView(TextView(this).apply {
-            text = "Developer Keyboard\nکیبورد فارسی و انگلیسی برنامه‌نویسی"
-            textSize = 22f
-            setPadding(0, 0, 0, 28)
+            text = "کیبورد برنامه‌نویس\nفارسی و English؛ مناسب نوشتن و کدنویسی"
+            textSize = 21f
+            setPadding(0, 0, 0, 20)
+        })
+        content.addView(TextView(this).apply {
+            text = "برای شروع، کیبورد را در تنظیمات فعال کن و سپس آن را از فهرست کیبوردها انتخاب کن.\n\n" +
+                "کلیپ‌بورد و موارد سنجاق‌شده روی همین دستگاه ذخیره می‌شوند. ترجمه فقط با انتخاب دکمه ترجمه و ارسال متن به سرویس آنلاین Google انجام می‌شود."
+            textSize = 14f
+            setPadding(0, 0, 0, 18)
         })
         content.addView(Button(this).apply {
             text = "۱. فعال‌سازی کیبورد"
             setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
-        })
-        content.addView(Button(this).apply {
-            text = "فعال‌سازی موس کیبورد"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         })
         content.addView(Button(this).apply {
             text = "۲. انتخاب کیبورد"
