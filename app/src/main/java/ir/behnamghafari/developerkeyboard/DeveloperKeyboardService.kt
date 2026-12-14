@@ -461,7 +461,16 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             "↵" -> { sendModifiedKey(KeyEvent.KEYCODE_ENTER); clearOneShotModifiers() }
             "⌫" -> {
-                if (control) deletePreviousWord() else connection.deleteSurroundingTextInCodePoints(1, 0)
+                // A selected range must be replaced with empty text; deleting around
+                // the cursor alone leaves the selection untouched in many editors.
+                val selectedText = connection.getSelectedText(0)
+                if (!selectedText.isNullOrEmpty()) {
+                    connection.commitText("", 1)
+                } else if (control) {
+                    deletePreviousWord()
+                } else {
+                    connection.deleteSurroundingTextInCodePoints(1, 0)
+                }
                 clearOneShotModifiers()
             }
             "Home" -> { sendModifiedKey(KeyEvent.KEYCODE_MOVE_HOME); clearOneShotModifiers() }
