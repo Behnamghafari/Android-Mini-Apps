@@ -57,6 +57,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private var alt = false
     private var numberMode = false
     private var extraSymbols = false
+    private var numericExtraSymbols = false
     private var clipboardMode = false
     private var translatorMode = false
     private var translationInputText = ""
@@ -264,7 +265,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun buildNumericKeyboard(root: LinearLayout): View {
         val digits = if (isEnglish) "0123456789".map { it.toString() }
             else "۰۱۲۳۴۵۶۷۸۹".map { it.toString() }
-        val rows = if (!extraSymbols) listOf(
+        val rows = if (!numericExtraSymbols) listOf(
             listOf(digits[7], digits[8], digits[9], "÷"),
             listOf(digits[4], digits[5], digits[6], "×"),
             listOf(digits[1], digits[2], digits[3], "−"),
@@ -280,7 +281,7 @@ class DeveloperKeyboardService : InputMethodService() {
         rows.forEach { row -> addWeightedKeyRow(root, row, height = 43, symbolRow = true) }
         addWeightedKeyRow(
             root,
-            listOf("ABC", if (extraSymbols) "#?=" else "#+=", "🌐", "Space", "⌫", "↵"),
+            listOf("ABC", if (numericExtraSymbols) "#?=" else "#+=", "🌐", "Space", "⌫", "↵"),
             height = 46,
             bottom = true
         )
@@ -412,7 +413,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 "Redo" -> "↷"
                 "ترجمه" -> "文"
                 "ایموجی" -> "😊"
-                "کد" -> "⌘"
+                "کد" -> "</>"
                 "تنظیمات" -> "⚙"
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
                 "Shift" -> "Shift"
@@ -427,7 +428,8 @@ class DeveloperKeyboardService : InputMethodService() {
             isAllCaps = false
             textSize = when {
                 bottom && key == "Space" -> 14f
-                utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات") -> 21f
+                utility && key == "کد" -> 14f
+                utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "ترجمه", "تنظیمات") -> 21f
                 utility -> 12f
                 symbol && key.length > 1 -> 15f
                 symbol -> 17f
@@ -611,8 +613,8 @@ class DeveloperKeyboardService : InputMethodService() {
                 setInputView(buildKeyboard())
             }
             "#+=", "#?=" -> {
-
-                extraSymbols = !extraSymbols
+                if (numberMode) numericExtraSymbols = !numericExtraSymbols
+                else extraSymbols = !extraSymbols
                 setInputView(buildKeyboard())
             }
             "Ctrl" -> { control = !control; setInputView(buildKeyboard()) }
