@@ -624,11 +624,27 @@ class DeveloperKeyboardService : InputMethodService() {
                     val output = if (shift) {
                         shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key
                     } else key
-                    connection.commitText(output, 1)
-                    if (output.firstOrNull()?.isLetter() == true) requestSpellCheck()
-                    else if (output.firstOrNull()?.isWhitespace() == true) {
-                        spellSuggestions = emptyList()
-                        activeSpellWord = ""
+                    val beforeCursor = connection.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+                    val afterCursor = connection.getTextAfterCursor(1, 0)?.toString().orEmpty()
+                    val closing = AutoPairing.closingFor(output)
+                    when {
+                        closing != null && !hasActiveSelection() &&
+                            AutoPairing.shouldInsertPair(output, beforeCursor, afterCursor) -> {
+                            connection.commitText(output + closing, 1)
+                            sendCaretKey(KeyEvent.KEYCODE_DPAD_LEFT)
+                            clearSpellSuggestions()
+                        }
+                        AutoPairing.isClosing(output) && afterCursor.startsWith(output) -> {
+                            sendCaretKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+                        }
+                        else -> {
+                            connection.commitText(output, 1)
+                            if (output.firstOrNull()?.isLetter() == true) requestSpellCheck()
+                            else if (output.firstOrNull()?.isWhitespace() == true) {
+                                spellSuggestions = emptyList()
+                                activeSpellWord = ""
+                            }
+                        }
                     }
                 }
                 clearOneShotModifiers()
