@@ -767,6 +767,7 @@ class DeveloperKeyboardService : InputMethodService() {
             setMargins(dp(3), dp(3), dp(3), dp(4))
         })
 
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val categoriesScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -787,7 +788,6 @@ class DeveloperKeyboardService : InputMethodService() {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
         }
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(grid)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         populateEmojiGrid(grid, visibleEmojis(emojiQuery))
