@@ -851,16 +851,16 @@ class DeveloperKeyboardService : InputMethodService() {
             emojiMode = false
             emojiQuery = ""
             setInputView(buildKeyboard())
-        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }, LinearLayout.LayoutParams(0, dp(34), 1f))
         heading.addView(TextView(this).apply {
             text = "ایموجی‌ها"
             textSize = 16f
             gravity = Gravity.CENTER
             setTextColor(if (light) Color.DKGRAY else Color.WHITE)
-        }, LinearLayout.LayoutParams(0, dp(38), 3f))
+        }, LinearLayout.LayoutParams(0, dp(34), 3f))
         heading.addView(actionButton("⌫") {
             currentInputConnection?.deleteSurroundingTextInCodePoints(1, 0)
-        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }, LinearLayout.LayoutParams(0, dp(34), 1f))
         root.addView(heading)
 
         val search = EditText(this).apply {
@@ -989,8 +989,8 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun buildCodePanel(root: LinearLayout): View {
         val light = keyboardPrefs.getBoolean("light_theme", false)
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        heading.addView(actionButton("بازگشت") { codeMode = false; setInputView(buildKeyboard()) }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        heading.addView(TextView(this).apply { text = "میانبرها و قطعه‌کدها"; textSize = 14f; gravity = Gravity.CENTER; setTextColor(if (light) Color.DKGRAY else Color.WHITE) }, LinearLayout.LayoutParams(0, dp(38), 3f))
+        heading.addView(actionButton("بازگشت") { codeMode = false; setInputView(buildKeyboard()) }, LinearLayout.LayoutParams(0, dp(34), 1f))
+        heading.addView(TextView(this).apply { text = "میانبرها و قطعه‌کدها"; textSize = 14f; gravity = Gravity.CENTER; setTextColor(if (light) Color.DKGRAY else Color.WHITE) }, LinearLayout.LayoutParams(0, dp(34), 3f))
         heading.addView(actionButton("+ افزودن") { showPersonalSnippetDialog(null) }, LinearLayout.LayoutParams(0, dp(38), 1.2f))
         root.addView(heading)
         val categoriesScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
