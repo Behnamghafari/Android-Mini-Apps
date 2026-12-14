@@ -216,7 +216,7 @@ class DeveloperKeyboardService : InputMethodService() {
         keys.forEach { key ->
             row.addView(
                 createButton(key, symbol, utility, bottom = false),
-                LinearLayout.LayoutParams(dp(keyWidth), dp(height)).apply {
+                LinearLayout.LayoutParams(dp(when (key) { "⌫" -> keyWidth + 22; "↵" -> keyWidth + 14; else -> keyWidth }), dp(height)).apply {
                     setMargins(dp(1), dp(1), dp(1), dp(1))
                 }
             )
