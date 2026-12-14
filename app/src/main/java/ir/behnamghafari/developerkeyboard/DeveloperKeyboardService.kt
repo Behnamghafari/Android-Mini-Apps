@@ -46,6 +46,9 @@ import android.text.TextWatcher
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 
+internal fun translationTargetLanguage(text: String): String =
+    if (text.any { it.code in 0x0600..0x06FF }) "en" else "fa"
+
 class DeveloperKeyboardService : InputMethodService() {
     private var isEnglish = true
     private var shift = false
@@ -55,10 +58,13 @@ class DeveloperKeyboardService : InputMethodService() {
     private var extraSymbols = false
     private var clipboardMode = false
     private var translatorMode = false
-    private var translationSource = ""
-    private var translationSourceWasSelected = false
-    private var translationReplaceLength = 0
-    private var translationResult = ""
+    private var translationInputText = ""
+    private var translationOutputLength = 0
+    private var translationLastCommitted = ""
+    private var translationRequestSequence = 0
+    private var translationDebounce: Runnable? = null
+    private var translationEditor: EditText? = null
+    private var translationStatusView: TextView? = null
     private var translating = false
     private var spellRequestSequence = 0
     private val pendingSpellWords = mutableMapOf<Int, String>()
@@ -167,6 +173,7 @@ class DeveloperKeyboardService : InputMethodService() {
         }
         spellSession?.close()
         spellSession = null
+        translationDebounce?.let { mainHandler.removeCallbacks(it) }
         super.onDestroy()
     }
 
@@ -497,6 +504,14 @@ class DeveloperKeyboardService : InputMethodService() {
 
     private fun handleKey(key: String) {
         val connection = currentInputConnection ?: return
+        if (translatorMode && key !in setOf(
+                "Clip", "Undo", "Redo", "ایموجی", "ترجمه", "تنظیمات",
+                "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End",
+                "←", "↑", "↓", "→", "🌐", "123", "ABC", "#+=", "#?="
+            )) {
+            handleTranslatorInputKey(key)
+            return
+        }
         when (key) {
             "Undo" -> { sendShortcut(KeyEvent.KEYCODE_Z); clearOneShotModifiers() }
             "Redo" -> { sendShortcut(KeyEvent.KEYCODE_Y); clearOneShotModifiers() }
@@ -509,25 +524,27 @@ class DeveloperKeyboardService : InputMethodService() {
             "تنظیمات" -> { settingsMode = true; setInputView(buildKeyboard()) }
             "ایموجی" -> { emojiMode = true; emojiCategory = "اخیر"; emojiQuery = ""; setInputView(buildKeyboard()) }
             "ترجمه" -> {
+                if (translatorMode) {
+                    closeTranslator()
+                    return
+                }
                 if (isPasswordField()) {
                     Toast.makeText(this, "ترجمه در فیلدهای رمز عبور غیرفعال است.", Toast.LENGTH_SHORT).show()
                     return
                 }
                 clipboardMode = false
                 translatorMode = true
-                val selected = currentInputConnection?.getSelectedText(0)?.toString().orEmpty()
-                val before = currentInputConnection?.getTextBeforeCursor(160, 0)?.toString().orEmpty()
-                translationSourceWasSelected = selected.isNotBlank()
-                translationSource = if (translationSourceWasSelected) selected else before.trimEnd().takeLast(160)
-                translationReplaceLength = if (translationSourceWasSelected) 0 else translationSource.length
-                translationResult = ""
+                translationInputText = ""
+                translationOutputLength = 0
+                translationLastCommitted = ""
+                translationRequestSequence++
                 translating = false
                 spellSuggestions = emptyList()
                 setInputView(buildKeyboard())
             }
             "بازگشت" -> {
                 clipboardMode = false
-                translatorMode = false
+                closeTranslator()
                 settingsMode = false
                 emojiMode = false
                 setInputView(buildKeyboard())
@@ -935,76 +952,148 @@ class DeveloperKeyboardService : InputMethodService() {
     }
 
     private fun addTranslatorPanel(root: LinearLayout) {
+        val light = keyboardPrefs.getBoolean("light_theme", false)
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(7), dp(5), dp(7), dp(5))
-            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.rgb(34, 40, 50)) }
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(if (light) Color.rgb(224, 229, 236) else Color.rgb(34, 40, 50))
+            }
         }
         panel.addView(TextView(this).apply {
-            text = "مترجم فارسی ↔ انگلیسی"
-            setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER
+            text = "ترجمه زنده فارسی ↔ انگلیسی"
+            setTextColor(if (light) Color.DKGRAY else Color.WHITE)
+            textSize = 13f
+            gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(-1, dp(25)))
-        panel.addView(TextView(this).apply {
-            text = if (translationSource.isBlank()) "متنی برای ترجمه پیدا نشد؛ متن را انتخاب کن و دوباره بزن." else translationSource
-            setTextColor(Color.rgb(220, 226, 236)); textSize = 12f
-            maxLines = 3; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(3), dp(5), dp(3))
-            background = GradientDrawable().apply { cornerRadius = dp(5).toFloat(); setColor(Color.rgb(47, 56, 70)) }
-        }, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(3), 0, dp(3)) })
-        panel.addView(TextView(this).apply {
-            text = "با زدن دکمهٔ ترجمه، متن بالا برای ترجمه به سرویس آنلاین Google ارسال می‌شود."
-            setTextColor(Color.rgb(185, 195, 210)); textSize = 10f; gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(28)))
-        if (translationResult.isNotBlank()) {
-            panel.addView(TextView(this).apply {
-                text = translationResult; setTextColor(Color.WHITE); textSize = 13f
-                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(3), dp(5), dp(3))
-            }, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val editor = EditText(this).apply {
+            hint = "اینجا فارسی یا انگلیسی بنویس…"
+            textSize = 15f
+            minLines = 2
+            maxLines = 3
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setTextColor(if (light) Color.DKGRAY else Color.WHITE)
+            setHintTextColor(if (light) Color.GRAY else Color.LTGRAY)
+            setPadding(dp(9), dp(6), dp(9), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(if (light) Color.WHITE else Color.rgb(47, 56, 70))
+            }
+            showSoftInputOnFocus = false
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setText(translationInputText)
+            setSelection(text?.length ?: 0)
         }
+        translationEditor = editor
+        editor.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                translationInputText = s?.toString().orEmpty()
+                scheduleLiveTranslation(translationInputText)
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        panel.addView(editor, LinearLayout.LayoutParams(-1, dp(66)).apply {
+            setMargins(0, dp(3), 0, dp(3))
+        })
+        translationStatusView = TextView(this).apply {
+            text = if (translationInputText.isBlank()) "با تایپ، ترجمه خودکار در محل اصلی نوشته می‌شود." else "در حال آماده‌سازی ترجمه…"
+            setTextColor(if (light) Color.DKGRAY else Color.rgb(185, 195, 210))
+            textSize = 10f
+            gravity = Gravity.CENTER
+        }
+        panel.addView(translationStatusView, LinearLayout.LayoutParams(-1, dp(22)))
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        actions.addView(actionButton(if (translating) "در حال ترجمه…" else "ارسال برای ترجمه آنلاین") {
-            if (!translating && translationSource.isNotBlank()) translateOnline()
-        }, LinearLayout.LayoutParams(0, dp(38), 2f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
-        actions.addView(actionButton("درج") {
-            if (translationResult.isNotBlank() && !translationResult.startsWith("خطا:")) {
-                currentInputConnection?.let { connection ->
-                    connection.beginBatchEdit()
-                    try {
-                        if (!translationSourceWasSelected && translationReplaceLength > 0) {
-                            connection.deleteSurroundingText(translationReplaceLength, 0)
-                        }
-                        connection.commitText(translationResult, 1)
-                    } finally {
-                        connection.endBatchEdit()
-                    }
-                }
-                translationSource = ""
-                translationSourceWasSelected = false
-                translationReplaceLength = 0
-                translatorMode = false
-                setInputView(buildKeyboard())
-            }
-        }, LinearLayout.LayoutParams(0, dp(38), 0.8f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
-        actions.addView(actionButton("کپی") {
-            if (translationResult.isNotBlank() && !translationResult.startsWith("خطا:")) {
-                clipboardManager?.setPrimaryClip(ClipData.newPlainText("ترجمه", translationResult))
-                Toast.makeText(this, "ترجمه کپی شد", Toast.LENGTH_SHORT).show()
-            }
-        }, LinearLayout.LayoutParams(0, dp(38), 0.8f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        actions.addView(actionButton("پاک‌کردن") {
+            editor.setText("")
+            editor.requestFocus()
+        }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         actions.addView(actionButton("بستن") {
-            translatorMode = false; setInputView(buildKeyboard())
-        }, LinearLayout.LayoutParams(0, dp(38), 0.8f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+            closeTranslator()
+            setInputView(buildKeyboard())
+        }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         panel.addView(actions)
-        root.addView(panel, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(2), 0, dp(3)) })
+        root.addView(panel, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(0, dp(2), 0, dp(3))
+        })
     }
 
-    private fun translateOnline() {
-        if (translationSource.isBlank() || translating) return
+    private fun handleTranslatorInputKey(key: String) {
+        val editor = translationEditor ?: return
+        val editable = editor.text ?: return
+        var start = editor.selectionStart.coerceAtLeast(0)
+        var end = editor.selectionEnd.coerceAtLeast(0)
+        if (start > end) { val swap = start; start = end; end = swap }
+        when (key) {
+            "Space" -> editable.replace(start, end, " ")
+            "↵" -> editable.replace(start, end, "\n")
+            "⌫" -> {
+                if (start != end) editable.delete(start, end)
+                else if (start > 0) {
+                    val previous = Character.offsetByCodePoints(editable, start, -1)
+                    editable.delete(previous, start)
+                }
+            }
+            else -> {
+                val output = if (shift) {
+                    shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key
+                } else key
+                editable.replace(start, end, output)
+            }
+        }
+        editor.setSelection((start + when (key) {
+            "Space", "↵" -> 1
+            "⌫" -> 0
+            else -> if (shift) (shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key).length else key.length
+        }).coerceIn(0, editable.length))
+        clearOneShotModifiers()
+    }
+
+    private fun closeTranslator() {
+        translationDebounce?.let { mainHandler.removeCallbacks(it) }
+        translationDebounce = null
+        translationRequestSequence++
+        translating = false
+        translatorMode = false
+        translationEditor = null
+        translationStatusView = null
+    }
+
+    private fun scheduleLiveTranslation(source: String) {
+        translationDebounce?.let { mainHandler.removeCallbacks(it) }
+        val requestId = ++translationRequestSequence
+        if (source.isBlank()) {
+            translating = false
+            val previous = translationLastCommitted
+            if (previous.isNotBlank()) {
+                val connection = currentInputConnection
+                val before = try { connection?.getTextBeforeCursor(previous.length, 0)?.toString() } catch (_: Exception) { null }
+                if (before == previous) {
+                    connection?.beginBatchEdit()
+                    try { connection?.deleteSurroundingText(previous.length, 0) } finally { connection?.endBatchEdit() }
+                    translationOutputLength = 0
+                    translationLastCommitted = ""
+                }
+            }
+            translationStatusView?.text = "متن پاک شد."
+            return
+        }
+        translationStatusView?.text = "در حال تایپ… ترجمه پس از مکث کوتاه انجام می‌شود."
+        val task = Runnable {
+            if (translatorMode && requestId == translationRequestSequence) translateOnline(source, requestId)
+        }
+        translationDebounce = task
+        mainHandler.postDelayed(task, 750L)
+    }
+
+    private fun translateOnline(source: String, requestId: Int) {
+        if (source.isBlank()) return
         translating = true
-        translationResult = ""
-        setInputView(buildKeyboard())
-        val source = translationSource
-        val hasPersian = source.any { it.code in 0x0600..0x06FF }
-        val targetLanguage = if (hasPersian) "en" else "fa"
+        translationStatusView?.text = "در حال ترجمه…"
+        val targetLanguage = translationTargetLanguage(source)
         Thread {
             var translated = ""
             var error = ""
@@ -1013,7 +1102,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 val query = URLEncoder.encode(source, "UTF-8")
                 val url = URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLanguage&dt=t&q=$query")
                 connection = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"; connectTimeout = 12000; readTimeout = 15000
+                    requestMethod = "GET"; connectTimeout = 10000; readTimeout = 12000
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("User-Agent", "Mozilla/5.0")
                 }
@@ -1035,9 +1124,31 @@ class DeveloperKeyboardService : InputMethodService() {
                 connection?.disconnect()
             }
             mainHandler.post {
+                if (!translatorMode || requestId != translationRequestSequence) return@post
                 translating = false
-                translationResult = if (translated.isNotBlank()) translated else "خطا: $error"
-                if (translatorMode) setInputView(buildKeyboard())
+                if (translated.isNotBlank()) {
+                    val input = currentInputConnection
+                    val previous = translationLastCommitted
+                    val before = try {
+                        if (previous.isBlank()) "" else input?.getTextBeforeCursor(previous.length, 0)?.toString()
+                    } catch (_: Exception) { null }
+                    if (previous.isNotBlank() && before != previous) {
+                        translationStatusView?.text = "محل تایپ تغییر کرده؛ برای جلوگیری از حذف متن، ترجمه درج نشد."
+                        return@post
+                    }
+                    input?.beginBatchEdit()
+                    try {
+                        if (previous.isNotBlank()) input?.deleteSurroundingText(previous.length, 0)
+                        input?.commitText(translated, 1)
+                        translationLastCommitted = translated
+                        translationOutputLength = translated.length
+                        translationStatusView?.text = "ترجمه زنده درج شد ✓"
+                    } finally {
+                        input?.endBatchEdit()
+                    }
+                } else {
+                    translationStatusView?.text = "خطا در ترجمه: $error"
+                }
             }
         }.start()
     }
@@ -1187,6 +1298,11 @@ class DeveloperKeyboardService : InputMethodService() {
     }
 
     private fun hasActiveSelection(): Boolean {
+        if (translatorMode) {
+            val editor = translationEditor ?: return false
+            return editor.selectionStart >= 0 && editor.selectionEnd >= 0 &&
+                editor.selectionStart != editor.selectionEnd
+        }
         val connection = currentInputConnection ?: return false
         val extracted = try {
             connection.getExtractedText(ExtractedTextRequest(), 0)
