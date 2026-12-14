@@ -356,17 +356,17 @@ class DeveloperKeyboardService : InputMethodService() {
         val isModifier = key in listOf("Ctrl", "Shift", "Alt", "Tab", "Home", "End", "Esc", "⌫", "↵", "🌐", "←", "↑", "↓", "→")
         return Button(this).apply {
             text = when (key) {
-                "Clip" -> "▤"
+                "Clip" -> "📋"
                 "Undo" -> "↶"
                 "Redo" -> "↷"
                 "ترجمه" -> "文"
                 "تنظیمات" -> "⚙"
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
-                "Shift" -> if (shift) "⇧" else "⇧"
+                "Shift" -> "Shift"
                 "Alt" -> if (alt) "ALT" else "Alt"
-                "Tab" -> "⇥"
-                "Home" -> "⌂"
-                "End" -> "⇥|"
+                "Tab" -> "Tab"
+                "Home" -> "Home"
+                "End" -> "End"
                 "Space" -> "فارسی"
                 "," -> "،"
                 else -> key
@@ -687,10 +687,16 @@ class DeveloperKeyboardService : InputMethodService() {
         val connection = currentInputConnection ?: return
         val before = connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
         val current = before.takeLastWhile { it.isLetter() }
+        val previous = before.dropLast(current.length).trimEnd().takeLastWhile { it.isLetter() }
         if (current.isNotEmpty()) connection.deleteSurroundingText(current.length, 0)
-        connection.commitText(if (current.isEmpty()) "$word " else word, 1)
-        personalLexicon?.learn(word, if (isEnglish) "en" else "fa")
-        clearSpellSuggestions()
+        // Accepting a suggestion also completes the word boundary, just like Space.
+        connection.commitText("$word ", 1)
+        val language = if (isEnglish) "en" else "fa"
+        personalLexicon?.learn(word, language)
+        if (previous.isNotBlank()) personalLexicon?.learnNext(previous, word, language)
+        spellSuggestions = personalLexicon?.suggestionsAfter(word, language).orEmpty()
+        activeSpellWord = ""
+        setInputView(buildKeyboard())
     }
 
     private fun buildSettingsPanel(root: LinearLayout): View {
