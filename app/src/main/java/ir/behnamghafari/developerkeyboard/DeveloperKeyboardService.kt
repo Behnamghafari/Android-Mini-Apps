@@ -153,12 +153,12 @@ class DeveloperKeyboardService : InputMethodService() {
         )
         letterRows.forEach { row -> addWeightedKeyRow(root, row.map { if (shift && isEnglish) it.uppercase() else it }, height = 45) }
 
-        addScrollableKeyRow(root, listOf("Undo", "Redo", "Clip", "ترجمه", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→", "↵", "⌫"),
+        addScrollableKeyRow(root, listOf("Undo", "Redo", "Clip", "ترجمه", "Ctrl", "Shift", "⌫", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→", "↵"),
             height = 40, keyWidth = 46, utility = true)
 
         val numberLabel = if (numberMode) "ABC" else "123"
         val symbolLabel = if (extraSymbols) "#?=" else "#+="
-        addWeightedKeyRow(root, listOf(numberLabel, symbolLabel, "🌐", ",", ".", "Space", ""), height = 48, bottom = true)
+        addWeightedKeyRow(root, listOf(",", ".", "↵", numberLabel, symbolLabel, "🌐", "Space", ""), height = 48, bottom = true)
 
         // Lift app keys above Android's IME switcher and hide-keyboard controls.
         root.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
@@ -222,7 +222,13 @@ class DeveloperKeyboardService : InputMethodService() {
             )
         }
         scroll.addView(row)
-        if (utility) scroll.post { scroll.fullScroll(View.FOCUS_RIGHT) }
+        if (utility) scroll.post {
+            val deleteIndex = keys.indexOf("⌫")
+            if (deleteIndex >= 0) {
+                val deleteKey = row.getChildAt(deleteIndex)
+                scroll.scrollTo((deleteKey.right - scroll.width).coerceAtLeast(0), 0)
+            }
+        }
         root.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(height + 3)
         ))
