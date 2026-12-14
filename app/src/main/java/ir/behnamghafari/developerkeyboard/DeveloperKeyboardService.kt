@@ -108,7 +108,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 .filter { it.isNotBlank() && !it.equals(requestedWord, ignoreCase = true) }
                 .distinct().take(3)
             mainHandler.post {
-                if (requestedWord != activeSpellWord || clipboardMode || translatorMode) return@post
+                if (info.sequence != spellRequestSequence || requestedWord != activeSpellWord || clipboardMode || translatorMode) return@post
                 val current = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
                     .takeLastWhile { it.isLetter() }
                 if (!current.equals(requestedWord, ignoreCase = true)) return@post
@@ -213,7 +213,7 @@ class DeveloperKeyboardService : InputMethodService() {
         // Gboard-inspired compact toolbar: the actions remain our own native features.
         addScrollableKeyRow(
             root,
-            listOf("Clip", "Undo", "Redo", "ایموجی", "کد", "نوشتن", "ترجمه", "تنظیمات", "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+            listOf("Clip", "Ctrl", "Undo", "Redo", "ایموجی", "کد", "نوشتن", "ترجمه", "تنظیمات", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
             height = 39,
             keyWidth = 43,
             utility = true
@@ -247,7 +247,7 @@ class DeveloperKeyboardService : InputMethodService() {
         val symbolLabel = if (extraSymbols) "#?=" else "#+="
         addWeightedKeyRow(
             root,
-            listOf(numberLabel, symbolLabel, "🌐", "Space", ".", "،", "؟", "↵"),
+            listOf(numberLabel, symbolLabel, "🌐", "Space", ".", if (isEnglish) "?" else "؟", "↵"),
             height = 48,
             bottom = true
         )
@@ -643,6 +643,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 } else {
                     sendCaretKey(KeyEvent.KEYCODE_DEL)
                 }
+                requestSpellCheck()
                 clearOneShotModifiers()
             }
             "Home" -> { sendModifiedKey(KeyEvent.KEYCODE_MOVE_HOME); clearOneShotModifiers() }
@@ -686,8 +687,7 @@ class DeveloperKeyboardService : InputMethodService() {
                             connection.commitText(output, 1)
                             if (output.firstOrNull()?.isLetter() == true) requestSpellCheck()
                             else if (output.firstOrNull()?.isWhitespace() == true) {
-                                spellSuggestions = emptyList()
-                                activeSpellWord = ""
+                                clearSpellSuggestions()
                             }
                         }
                     }
@@ -734,7 +734,7 @@ class DeveloperKeyboardService : InputMethodService() {
             spellSuggestions = emptyList()
             return
         }
-        val connection = currentInputConnection ?: return
+        val connection = currentInputConnection ?: run { clearSpellSuggestions(); return }
         val before = connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
         val word = before.takeLastWhile { it.isLetter() }
         if (word.length < 2) { clearSpellSuggestions(); return }
@@ -1600,6 +1600,7 @@ class DeveloperKeyboardService : InputMethodService() {
 
     private fun clearSpellSuggestions() {
         val hadSuggestions = spellSuggestions.isNotEmpty()
+        spellRequestSequence++
         spellSuggestions = emptyList()
         activeSpellWord = ""
         pendingSpellWords.clear()
