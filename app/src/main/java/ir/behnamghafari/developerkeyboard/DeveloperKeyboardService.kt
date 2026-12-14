@@ -506,8 +506,7 @@ class DeveloperKeyboardService : InputMethodService() {
         val connection = currentInputConnection ?: return
         if (translatorMode && key !in setOf(
                 "Clip", "Undo", "Redo", "ایموجی", "ترجمه", "تنظیمات",
-                "Ctrl", "Shift", "Alt", "Tab", "Esc", "Home", "End",
-                "←", "↑", "↓", "→", "🌐", "123", "ABC", "#+=", "#?="
+                "Ctrl", "Shift", "Alt", "Esc", "🌐", "123", "ABC", "#+=", "#?="
             )) {
             handleTranslatorInputKey(key)
             return
@@ -516,7 +515,7 @@ class DeveloperKeyboardService : InputMethodService() {
             "Undo" -> { sendShortcut(KeyEvent.KEYCODE_Z); clearOneShotModifiers() }
             "Redo" -> { sendShortcut(KeyEvent.KEYCODE_Y); clearOneShotModifiers() }
             "Clip" -> {
-                translatorMode = false
+                closeTranslator()
                 clipboardMode = true
                 captureClipboard()
                 setInputView(buildKeyboard())
@@ -1027,28 +1026,33 @@ class DeveloperKeyboardService : InputMethodService() {
         var start = editor.selectionStart.coerceAtLeast(0)
         var end = editor.selectionEnd.coerceAtLeast(0)
         if (start > end) { val swap = start; start = end; end = swap }
+        var cursor = start
         when (key) {
-            "Space" -> editable.replace(start, end, " ")
-            "↵" -> editable.replace(start, end, "\n")
+            "Space" -> { editable.replace(start, end, " "); cursor = start + 1 }
+            "Tab" -> { editable.replace(start, end, "    "); cursor = start + 4 }
+            "↵" -> { editable.replace(start, end, "\n"); cursor = start + 1 }
             "⌫" -> {
                 if (start != end) editable.delete(start, end)
                 else if (start > 0) {
                     val previous = Character.offsetByCodePoints(editable, start, -1)
                     editable.delete(previous, start)
+                    cursor = previous
                 }
             }
+            "←" -> cursor = (start - 1).coerceAtLeast(0)
+            "→" -> cursor = (end + 1).coerceAtMost(editable.length)
+            "Home" -> cursor = editable.toString().lastIndexOf('\n', (start - 1).coerceAtLeast(0)).let { it + 1 }
+            "End" -> cursor = editable.indexOf('\n', end).let { if (it < 0) editable.length else it }
+            "↑", "↓", "Esc" -> Unit
             else -> {
                 val output = if (shift) {
                     shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key
                 } else key
                 editable.replace(start, end, output)
+                cursor = start + output.length
             }
         }
-        editor.setSelection((start + when (key) {
-            "Space", "↵" -> 1
-            "⌫" -> 0
-            else -> if (shift) (shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key).length else key.length
-        }).coerceIn(0, editable.length))
+        editor.setSelection(cursor.coerceIn(0, editable.length))
         clearOneShotModifiers()
     }
 
