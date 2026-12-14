@@ -32,7 +32,7 @@ object WritingAssistant {
         .replace(Regex(" *([،؛:!?؟,.]) *"), "$1 ")
         .replace(Regex("([.!?؟]){2,}"), "$1")
         .replace(Regex("\\n{3,}"), "\\n\\n")
-        .replace(Regex("(?<=\\p{L})\\s+ها\\b"), "‌ها")
+        .replace(Regex("(?<=\\p{L})\\s+ها(?=\\s|$|[،.!؟])"), "‌ها")
         .trim()
 
     private fun formalizePersianSentence(value: String): String {
