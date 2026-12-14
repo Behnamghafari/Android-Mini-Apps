@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Developer Keyboard</string>
+    <string name="ime_name">Developer Keyboard · فارسی / English</string>
+    <string name="ime_fa_en">فارسی و English</string>
+    <string name="accessibility_pointer_description">نمایش نشانگر موس و اجرای کلیک‌ها در حالت موس کیبورد</string>
+    <string name="mouse_accessibility_description">اجرای حرکت و کلیک موس از سطح کنترل کوچک داخل کیبورد</string>
+</resources>
