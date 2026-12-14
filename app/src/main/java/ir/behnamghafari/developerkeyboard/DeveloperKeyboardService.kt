@@ -98,8 +98,10 @@ class DeveloperKeyboardService : InputMethodService() {
             val info = results[0]
             val requestedWord = pendingSpellWords.remove(info.sequence) ?: return
             val systemSuggestions = (0 until info.suggestionsCount).mapNotNull { info.getSuggestionAt(it) }
-            val learnedSuggestions = personalLexicon?.suggestions(requestedWord, if (isEnglish) "en" else "fa").orEmpty()
-            val suggestions = (systemSuggestions + learnedSuggestions)
+            val language = if (isEnglish) "en" else "fa"
+            val localCorrections = SpellCorrection.suggestions(requestedWord, language)
+            val learnedSuggestions = personalLexicon?.suggestions(requestedWord, language).orEmpty()
+            val suggestions = (localCorrections + systemSuggestions + learnedSuggestions)
                 .filter { it.isNotBlank() && !it.equals(requestedWord, ignoreCase = true) }
                 .distinct().take(3)
             mainHandler.post {
@@ -709,7 +711,9 @@ class DeveloperKeyboardService : InputMethodService() {
         if (word.length < 2) { clearSpellSuggestions(); return }
         if (word == activeSpellWord) return
         activeSpellWord = word
-        spellSuggestions = personalLexicon?.suggestions(word, if (isEnglish) "en" else "fa").orEmpty()
+        val language = if (isEnglish) "en" else "fa"
+        spellSuggestions = (SpellCorrection.suggestions(word, language) +
+            personalLexicon?.suggestions(word, language).orEmpty()).distinct().take(3)
         if (!clipboardMode && !translatorMode) setInputView(buildKeyboard())
         val sequence = ++spellRequestSequence
         pendingSpellWords[sequence] = word
