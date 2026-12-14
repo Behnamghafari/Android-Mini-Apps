@@ -3,7 +3,11 @@ package ir.behnamghafari.developerkeyboard
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.ClipboardManager
 import android.content.SharedPreferences
 import android.view.MotionEvent
@@ -14,6 +18,8 @@ import org.json.JSONArray
 import org.json.JSONException
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
+import android.os.Build
+import android.os.UserManager
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -51,9 +57,15 @@ class DeveloperKeyboardService : InputMethodService() {
     private var translating = false
     private var spellRequestSequence = 0
     private val pendingSpellWords = mutableMapOf<Int, String>()
-    private lateinit var clipboardManager: ClipboardManager
-    private lateinit var clipboardPrefs: SharedPreferences
-    private lateinit var personalLexicon: PersonalLexicon
+    private var clipboardManager: ClipboardManager? = null
+    private var clipboardPrefs: SharedPreferences? = null
+    private var personalLexicon: PersonalLexicon? = null
+    private var unlockReceiverRegistered = false
+    private val unlockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_USER_UNLOCKED) initializeUnlockedResources()
+        }
+    }
     private val clipboardHistory = mutableListOf<String>()
     private val pinnedClips = linkedSetOf<String>()
     private var spellSession: SpellCheckerSession? = null
@@ -66,7 +78,7 @@ class DeveloperKeyboardService : InputMethodService() {
             val info = results[0]
             val requestedWord = pendingSpellWords.remove(info.sequence) ?: return
             val systemSuggestions = (0 until info.suggestionsCount).mapNotNull { info.getSuggestionAt(it) }
-            val learnedSuggestions = personalLexicon.suggestions(requestedWord, if (isEnglish) "en" else "fa")
+            val learnedSuggestions = personalLexicon?.suggestions(requestedWord, if (isEnglish) "en" else "fa").orEmpty()
             val suggestions = (systemSuggestions + learnedSuggestions)
                 .filter { it.isNotBlank() && !it.equals(requestedWord, ignoreCase = true) }
                 .distinct().take(3)
@@ -100,16 +112,46 @@ class DeveloperKeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        if (isUserUnlocked()) {
+            initializeUnlockedResources()
+        } else {
+            val filter = IntentFilter(Intent.ACTION_USER_UNLOCKED)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(unlockReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(unlockReceiver, filter)
+            }
+            unlockReceiverRegistered = true
+        }
+    }
+
+    private fun isUserUnlocked(): Boolean {
+        val userManager = getSystemService(UserManager::class.java)
+        return userManager?.isUserUnlocked == true
+    }
+
+    @Synchronized
+    private fun initializeUnlockedResources() {
+        if (!isUserUnlocked() || clipboardManager != null) return
         clipboardManager = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         clipboardPrefs = getSharedPreferences("keyboard_clipboard", MODE_PRIVATE)
         personalLexicon = PersonalLexicon(getSharedPreferences("personal_lexicon", MODE_PRIVATE))
         loadClipboard()
-        clipboardManager.addPrimaryClipChangedListener(clipboardListener)
+        clipboardManager?.addPrimaryClipChangedListener(clipboardListener)
         refreshSpellChecker()
+        if (unlockReceiverRegistered) {
+            try { unregisterReceiver(unlockReceiver) } catch (_: Exception) { }
+            unlockReceiverRegistered = false
+        }
     }
 
     override fun onDestroy() {
-        try { clipboardManager.removePrimaryClipChangedListener(clipboardListener) } catch (_: Exception) { }
+        try { clipboardManager?.removePrimaryClipChangedListener(clipboardListener) } catch (_: Exception) { }
+        if (unlockReceiverRegistered) {
+            try { unregisterReceiver(unlockReceiver) } catch (_: Exception) { }
+            unlockReceiverRegistered = false
+        }
         spellSession?.close()
         spellSession = null
         super.onDestroy()
@@ -119,6 +161,7 @@ class DeveloperKeyboardService : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        if (isUserUnlocked() && clipboardManager == null) initializeUnlockedResources()
         shift = false
         control = false
         alt = false
@@ -456,7 +499,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 if (!isPasswordField()) {
                     val before = connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
                     val word = before.takeLastWhile { it.isLetter() || it == '_' || it == '-' }
-                    personalLexicon.learn(word, if (isEnglish) "en" else "fa")
+                    personalLexicon?.learn(word, if (isEnglish) "en" else "fa")
                 }
                 connection.commitText(" ", 1)
                 clearSpellSuggestions()
@@ -559,7 +602,7 @@ class DeveloperKeyboardService : InputMethodService() {
         if (word.length < 2) { clearSpellSuggestions(); return }
         if (word == activeSpellWord) return
         activeSpellWord = word
-        spellSuggestions = personalLexicon.suggestions(word, if (isEnglish) "en" else "fa")
+        spellSuggestions = personalLexicon?.suggestions(word, if (isEnglish) "en" else "fa").orEmpty()
         if (!clipboardMode && !translatorMode) setInputView(buildKeyboard())
         val sequence = ++spellRequestSequence
         pendingSpellWords[sequence] = word
@@ -629,7 +672,7 @@ class DeveloperKeyboardService : InputMethodService() {
         }, LinearLayout.LayoutParams(0, dp(38), 0.8f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
         actions.addView(actionButton("کپی") {
             if (translationResult.isNotBlank() && !translationResult.startsWith("خطا:")) {
-                clipboardManager.setPrimaryClip(ClipData.newPlainText("ترجمه", translationResult))
+                clipboardManager?.setPrimaryClip(ClipData.newPlainText("ترجمه", translationResult))
                 Toast.makeText(this, "ترجمه کپی شد", Toast.LENGTH_SHORT).show()
             }
         }, LinearLayout.LayoutParams(0, dp(38), 0.8f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
@@ -761,9 +804,10 @@ class DeveloperKeyboardService : InputMethodService() {
         }
 
     private fun captureClipboard() {
-        if (isPasswordField()) return
+        if (!isUserUnlocked() || isPasswordField()) return
+        val manager = clipboardManager ?: return
         try {
-            val clip = clipboardManager.primaryClip ?: return
+            val clip = manager.primaryClip ?: return
             if (clip.itemCount == 0) return
             val text = clip.getItemAt(0).coerceToText(this)?.toString()?.trimEnd().orEmpty()
             if (text.isBlank()) return
@@ -782,17 +826,19 @@ class DeveloperKeyboardService : InputMethodService() {
     }
 
     private fun loadClipboard() {
+        val prefs = clipboardPrefs ?: return
         try {
-            val history = JSONArray(clipboardPrefs.getString("history", "[]"))
+            val history = JSONArray(prefs.getString("history", "[]"))
             for (i in 0 until history.length()) history.optString(i).takeIf { it.isNotBlank() }?.let { clipboardHistory.add(it) }
-            pinnedClips.addAll(clipboardPrefs.getStringSet("pinned", emptySet()).orEmpty())
+            pinnedClips.addAll(prefs.getStringSet("pinned", emptySet()).orEmpty())
         } catch (_: JSONException) { }
     }
 
     private fun persistClipboard() {
+        val prefs = clipboardPrefs ?: return
         val array = JSONArray()
         clipboardHistory.forEach { array.put(it) }
-        clipboardPrefs.edit()
+        prefs.edit()
             .putString("history", array.toString())
             .putStringSet("pinned", pinnedClips.toSet())
             .apply()
