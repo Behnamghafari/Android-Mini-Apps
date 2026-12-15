@@ -215,17 +215,18 @@ class DeveloperKeyboardService : InputMethodService() {
         if (numberMode) return buildNumericKeyboard(root)
         if (translatorMode) addTranslatorPanel(root)
 
-        // Keep the prediction strip above the utility toolbar.
-        addSuggestionRow(root)
-
-        // Gboard-inspired compact toolbar: the actions remain our own native features.
-        addScrollableKeyRow(
-            root,
-            listOf("Clip", "Ctrl", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
-            height = 39,
-            keyWidth = 43,
-            utility = true
-        )
+        // Match Gboard: predictions take over the toolbar slot; tools return when there are no predictions.
+        if (spellSuggestions.isNotEmpty()) {
+            addSuggestionRow(root)
+        } else {
+            addScrollableKeyRow(
+                root,
+                listOf("Clip", "Ctrl", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+                height = 39,
+                keyWidth = 43,
+                utility = true
+            )
+        }
 
         if (extraSymbols) {
             // Programming-symbol mode replaces the number row with three symbol rows.
@@ -853,7 +854,6 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             row.addView(suggestionButton, LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) })
         }
-        if (spellSuggestions.isEmpty()) row.visibility = View.INVISIBLE
         root.addView(row, LinearLayout.LayoutParams(-1, dp(36)))
     }
 
