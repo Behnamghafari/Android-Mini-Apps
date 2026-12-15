@@ -464,7 +464,11 @@ class DeveloperKeyboardService : InputMethodService() {
                     }
                 )
             }
-            if (key == "⌫" || key == "Space") {
+            // Toolbar actions use normal click handling so horizontal swipe gestures
+            // can be intercepted by the parent HorizontalScrollView.
+            if (utility) {
+                setOnClickListener { handleKey(key) }
+            } else if (key == "⌫" || key == "Space") {
                 var repeating = false
                 val repeatAction = object : Runnable {
                     override fun run() {
