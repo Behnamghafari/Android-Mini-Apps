@@ -341,6 +341,7 @@ class DeveloperKeyboardService : InputMethodService() {
 
         val web = browserWebView ?: WebView(this).apply {
             settings.javaScriptEnabled = true
+            settings.setSafeBrowsingEnabled(true)
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
             settings.allowFileAccess = false
