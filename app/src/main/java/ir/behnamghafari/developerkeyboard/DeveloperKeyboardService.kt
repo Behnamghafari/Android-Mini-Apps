@@ -192,6 +192,7 @@ class DeveloperKeyboardService : InputMethodService() {
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         if (isUserUnlocked() && clipboardManager == null) initializeUnlockedResources()
+        if (isUserUnlocked()) loadPersonalCodeSnippets()
         shift = false
         control = false
         alt = false
@@ -1028,7 +1029,7 @@ class DeveloperKeyboardService : InputMethodService() {
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         heading.addView(actionButton("بازگشت") { codeMode = false; setInputView(buildKeyboard()) }, LinearLayout.LayoutParams(0, dp(34), 1f))
         heading.addView(TextView(this).apply { text = "میانبرها و قطعه‌کدها"; textSize = 14f; gravity = Gravity.CENTER; setTextColor(if (light) Color.DKGRAY else Color.WHITE) }, LinearLayout.LayoutParams(0, dp(34), 3f))
-        heading.addView(actionButton("+ افزودن") { showPersonalSnippetDialog(null) }, LinearLayout.LayoutParams(0, dp(38), 1.2f))
+        heading.addView(actionButton("+ افزودن") { openPersonalSnippetEditor(null) }, LinearLayout.LayoutParams(0, dp(38), 1.2f))
         root.addView(heading)
         val categoriesScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
         val categoriesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -1047,7 +1048,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 row.addView(actionButton("${snippet.title} · ${snippet.trigger} · ${snippet.preview}") {
                     currentInputConnection?.commitText(snippet.template, 1); codeMode = false; setInputView(buildKeyboard())
                 }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
-                row.addView(actionButton("✎") { showPersonalSnippetDialog(snippet) }, LinearLayout.LayoutParams(dp(42), dp(42)))
+                row.addView(actionButton("✎") { openPersonalSnippetEditor(snippet) }, LinearLayout.LayoutParams(dp(42), dp(42)))
                 row.addView(actionButton("×") { personalCodeSnippets.remove(snippet); savePersonalCodeSnippets(); setInputView(buildKeyboard()) }, LinearLayout.LayoutParams(dp(38), dp(42)))
                 content.addView(row)
             }
@@ -1099,35 +1100,22 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun findPersonalCodeSnippet(trigger: String): PersonalCodeSnippet? =
         personalCodeSnippets.firstOrNull { it.trigger.equals(trigger, ignoreCase = true) }
 
-    private fun showPersonalSnippetDialog(existing: PersonalCodeSnippet?) {
-        val titleInput = EditText(this).apply { hint = "نام میانبر؛ مثلاً تابع Kotlin"; setSingleLine(true); setText(existing?.title.orEmpty()) }
-        val triggerInput = EditText(this).apply { hint = "کلمه میانبر؛ مثلاً myfun"; setSingleLine(true); setText(existing?.trigger.orEmpty()) }
-        val templateInput = EditText(this).apply { hint = "قالب کد؛ می‌توانی چندخطی بنویسی"; minLines = 4; maxLines = 8; gravity = Gravity.TOP or Gravity.START; setText(existing?.template.orEmpty()) }
-        val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(4), dp(18), dp(4))
-            addView(titleInput); addView(triggerInput); addView(templateInput)
-        }
-        val dialog = AlertDialog.Builder(this).setTitle(if (existing == null) "ساخت میانبر شخصی" else "ویرایش میانبر")
-            .setView(form).setNegativeButton("انصراف", null).setPositiveButton("ذخیره", null).create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val title = titleInput.text.toString().trim()
-                val trigger = triggerInput.text.toString().trim()
-                val template = templateInput.text.toString()
-                when {
-                    title.isBlank() -> titleInput.error = "نام را وارد کن"
-                    !trigger.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,23}")) -> triggerInput.error = "فقط حروف انگلیسی، عدد و _؛ حداکثر ۲۴ نویسه"
-                    template.isBlank() -> templateInput.error = "قالب کد را وارد کن"
-                    personalCodeSnippets.any { it !== existing && it.trigger.equals(trigger, true) } -> triggerInput.error = "این میانبر قبلاً ثبت شده"
-                    else -> {
-                        if (existing != null) personalCodeSnippets.remove(existing)
-                        personalCodeSnippets.add(PersonalCodeSnippet(title, trigger, template))
-                        savePersonalCodeSnippets(); codeCategory = "شخصی"; dialog.dismiss(); setInputView(buildKeyboard())
-                    }
-                }
+    private fun openPersonalSnippetEditor(existing: PersonalCodeSnippet?) {
+        codeCategory = "شخصی"
+        val intent = Intent(this, PersonalSnippetActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            existing?.let {
+                putExtra(PersonalSnippetActivity.EXTRA_TITLE, it.title)
+                putExtra(PersonalSnippetActivity.EXTRA_TRIGGER, it.trigger)
+                putExtra(PersonalSnippetActivity.EXTRA_TEMPLATE, it.template)
+                putExtra(PersonalSnippetActivity.EXTRA_ORIGINAL_TRIGGER, it.trigger)
             }
         }
-        dialog.show()
+        try {
+            startActivity(intent)
+        } catch (error: Exception) {
+            Toast.makeText(this, "باز کردن فرم میانبر ممکن نشد: ${error.localizedMessage ?: "خطای نامشخص"}", Toast.LENGTH_LONG).show()
+        }
     }
 
 
