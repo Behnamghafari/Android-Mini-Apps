@@ -117,7 +117,6 @@ class DeveloperKeyboardService : InputMethodService() {
                     .takeLastWhile { it.isLetter() }
                 if (!current.equals(requestedWord, ignoreCase = true)) return@post
                 spellSuggestions = suggestions
-                suggestionsRowDismissed = false
                 setInputView(buildKeyboard())
             }
         }
@@ -221,9 +220,12 @@ class DeveloperKeyboardService : InputMethodService() {
         if (spellSuggestions.isNotEmpty() && !suggestionsRowDismissed) {
             addSuggestionRow(root)
         } else {
-            addToolbarRowWithSuggestionToggle(
+            addScrollableKeyRow(
                 root,
-                listOf("Clip", "Ctrl", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→")
+                listOf("Clip", "Ctrl", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+                height = 39,
+                keyWidth = 43,
+                utility = true
             )
         }
 
@@ -812,6 +814,7 @@ class DeveloperKeyboardService : InputMethodService() {
         val word = before.takeLastWhile { it.isLetter() }
         if (word.length < 2) { clearSpellSuggestions(); return }
         if (word == activeSpellWord) return
+        suggestionsRowDismissed = false
         activeSpellWord = word
         val language = if (isEnglish) "en" else "fa"
         val dismissed = keyboardPrefs.getStringSet("dismissed_spell_suggestions_$language", emptySet()).orEmpty()
@@ -834,51 +837,6 @@ class DeveloperKeyboardService : InputMethodService() {
         val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
         connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
-    }
-
-    private fun addToolbarRowWithSuggestionToggle(root: LinearLayout, keys: List<String>) {
-        // Keep a compact prediction toggle beside the scrollable tools toolbar.
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val predictionButton = actionButton("✨") {
-            if (spellSuggestions.isNotEmpty()) {
-                suggestionsRowDismissed = false
-                setInputView(buildKeyboard())
-            } else {
-                requestSpellCheck()
-            }
-        }.apply {
-            textSize = 18f
-            contentDescription = "نمایش متن پیشنهادی"
-        }
-        row.addView(predictionButton, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
-            setMargins(dp(1), dp(1), dp(3), dp(1))
-        })
-        val scroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isFillViewport = false
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-        }
-        keys.forEach { key ->
-            content.addView(
-                createButton(key, symbol = false, utility = true, bottom = false),
-                LinearLayout.LayoutParams(dp(43), dp(39)).apply {
-                    setMargins(dp(1), dp(1), dp(1), dp(1))
-                }
-            )
-        }
-        scroll.addView(content)
-        row.addView(scroll, LinearLayout.LayoutParams(0, dp(41), 1f))
-        root.addView(row, LinearLayout.LayoutParams(-1, dp(42)))
     }
 
     private fun addSuggestionRow(root: LinearLayout) {
