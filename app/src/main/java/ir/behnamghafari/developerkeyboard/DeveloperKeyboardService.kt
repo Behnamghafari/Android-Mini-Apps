@@ -293,7 +293,7 @@ class DeveloperKeyboardService : InputMethodService() {
         val address = EditText(this).apply {
             hint = "جست‌وجو در گوگل یا واردکردن آدرس"
             textSize = 13f
-            singleLine = true
+            setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setTextColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.DKGRAY else Color.WHITE)

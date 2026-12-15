@@ -16,8 +16,8 @@ android {
         applicationId = "ir.behnamghafari.developerkeyboard"
         minSdk = 29
         targetSdk = 35
-        versionCode = 52
-        versionName = "1.1.43"
+        versionCode = 53
+        versionName = "1.1.44"
     }
 
     signingConfigs {
