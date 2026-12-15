@@ -95,6 +95,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private var spellSession: SpellCheckerSession? = null
     private var activeSpellWord = ""
     private var spellSuggestions = emptyList<String>()
+    private var suggestionsRowDismissed = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val spellListener = object : SpellCheckerSessionListener {
         override fun onGetSuggestions(results: Array<SuggestionsInfo>) {
@@ -116,6 +117,7 @@ class DeveloperKeyboardService : InputMethodService() {
                     .takeLastWhile { it.isLetter() }
                 if (!current.equals(requestedWord, ignoreCase = true)) return@post
                 spellSuggestions = suggestions
+                suggestionsRowDismissed = false
                 setInputView(buildKeyboard())
             }
         }
@@ -216,7 +218,7 @@ class DeveloperKeyboardService : InputMethodService() {
         if (translatorMode) addTranslatorPanel(root)
 
         // Match Gboard: predictions take over the toolbar slot; tools return when there are no predictions.
-        if (spellSuggestions.isNotEmpty()) {
+        if (spellSuggestions.isNotEmpty() && !suggestionsRowDismissed) {
             addSuggestionRow(root)
         } else {
             addScrollableKeyRow(
@@ -838,7 +840,22 @@ class DeveloperKeyboardService : InputMethodService() {
     }
 
     private fun addSuggestionRow(root: LinearLayout) {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        // Keep the tools shortcut at the physical left edge, regardless of locale direction.
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER
+        }
+        val toolsButton = actionButton("▦") {
+            suggestionsRowDismissed = true
+            setInputView(buildKeyboard())
+        }.apply {
+            textSize = 21f
+            contentDescription = "نمایش نوار ابزار"
+        }
+        row.addView(toolsButton, LinearLayout.LayoutParams(dp(36), dp(34)).apply {
+            setMargins(dp(2), dp(1), dp(4), dp(1))
+        })
         spellSuggestions.take(5).forEach { suggestion ->
             val suggestionButton = actionButton(suggestion) { replaceCurrentWord(suggestion) }
             suggestionButton.setOnLongClickListener {
@@ -852,7 +869,9 @@ class DeveloperKeyboardService : InputMethodService() {
                 Toast.makeText(this, "این پیشنهاد حذف شد", Toast.LENGTH_SHORT).show()
                 true
             }
-            row.addView(suggestionButton, LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) })
+            row.addView(suggestionButton, LinearLayout.LayoutParams(0, dp(34), 1f).apply {
+                setMargins(dp(2), dp(1), dp(2), dp(1))
+            })
         }
         root.addView(row, LinearLayout.LayoutParams(-1, dp(36)))
     }
