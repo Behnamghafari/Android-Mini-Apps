@@ -215,6 +215,9 @@ class DeveloperKeyboardService : InputMethodService() {
         if (numberMode) return buildNumericKeyboard(root)
         if (translatorMode) addTranslatorPanel(root)
 
+        // Keep the prediction strip above the utility toolbar.
+        addSuggestionRow(root)
+
         // Gboard-inspired compact toolbar: the actions remain our own native features.
         addScrollableKeyRow(
             root,
@@ -223,8 +226,6 @@ class DeveloperKeyboardService : InputMethodService() {
             keyWidth = 43,
             utility = true
         )
-
-        addSuggestionRow(root)
 
         if (extraSymbols) {
             // Programming-symbol mode replaces the number row with three symbol rows.
