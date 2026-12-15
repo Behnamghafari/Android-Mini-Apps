@@ -25,6 +25,9 @@ import android.os.UserManager
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import java.net.HttpURLConnection
@@ -60,6 +63,9 @@ class DeveloperKeyboardService : InputMethodService() {
     private var numericExtraSymbols = false
     private var clipboardMode = false
     private var translatorMode = false
+    private var browserMode = false
+    private var browserCurrentUrl = "https://www.google.com/"
+    private var browserWebView: WebView? = null
     private var translationInputText = ""
     private var translationOutputLength = 0
     private var translationLastCommitted = ""
@@ -183,6 +189,12 @@ class DeveloperKeyboardService : InputMethodService() {
         }
         spellSession?.close()
         spellSession = null
+        browserWebView?.let { web ->
+            (web.parent as? ViewGroup)?.removeView(web)
+            web.stopLoading()
+            web.destroy()
+        }
+        browserWebView = null
         translationDebounce?.let { mainHandler.removeCallbacks(it) }
         super.onDestroy()
     }
@@ -217,11 +229,13 @@ class DeveloperKeyboardService : InputMethodService() {
         // Gboard-inspired compact toolbar: the actions remain our own native features.
         addScrollableKeyRow(
             root,
-            listOf("Clip", "Ctrl", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
+            listOf("Clip", "Ctrl", "Undo", "Redo", "ایموجی", "کد", "مرورگر", "ترجمه", "تنظیمات", "Shift", "Alt", "Tab", "Esc", "Home", "End", "←", "↑", "↓", "→"),
             height = 39,
             keyWidth = 43,
             utility = true
         )
+
+        if (browserMode) addBrowserPanel(root)
 
         if (spellSuggestions.isNotEmpty()) addSuggestionRow(root)
 
@@ -264,6 +278,113 @@ class DeveloperKeyboardService : InputMethodService() {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(30)
         ))
         return root
+    }
+
+    private fun addBrowserPanel(root: LinearLayout) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(3), dp(2), dp(3), dp(3))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.rgb(222, 226, 232) else Color.rgb(43, 48, 57))
+            }
+        }
+
+        val address = EditText(this).apply {
+            hint = "جست‌وجو در گوگل یا واردکردن آدرس"
+            textSize = 13f
+            singleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setTextColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.DKGRAY else Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setPadding(dp(10), 0, dp(10), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(if (keyboardPrefs.getBoolean("light_theme", false)) Color.WHITE else Color.rgb(61, 68, 79))
+            }
+            setText(browserCurrentUrl.takeUnless { it == "https://www.google.com/" }.orEmpty())
+        }
+        fun navigate() {
+            val value = address.text?.toString()?.trim().orEmpty()
+            if (value.isBlank()) return
+            val target = if (value.startsWith("https://") || value.startsWith("http://")) {
+                value
+            } else if (!value.contains(" ") && value.contains(".") && !value.startsWith("www.google")) {
+                "https://$value"
+            } else {
+                "https://www.google.com/search?q=" + URLEncoder.encode(value, "UTF-8")
+            }
+            browserCurrentUrl = target
+            browserWebView?.loadUrl(target)
+        }
+        address.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_NULL) {
+                navigate()
+                true
+            } else false
+        }
+
+        val addressRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        addressRow.addView(address, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+            setMargins(dp(2), dp(2), dp(4), dp(2))
+        })
+        addressRow.addView(actionButton("برو", { navigate() }), LinearLayout.LayoutParams(dp(54), dp(40)))
+        addressRow.addView(actionButton("×", {
+            browserMode = false
+            setInputView(buildKeyboard())
+        }), LinearLayout.LayoutParams(dp(40), dp(40)))
+        panel.addView(addressRow)
+
+        val web = browserWebView ?: WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (!url.isNullOrBlank()) browserCurrentUrl = url
+                }
+            }
+        }.also { browserWebView = it }
+
+        (web.parent as? ViewGroup)?.removeView(web)
+        val navigation = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        navigation.addView(actionButton("‹", { if (web.canGoBack()) web.goBack() }), LinearLayout.LayoutParams(0, dp(34), 1f))
+        navigation.addView(actionButton("›", { if (web.canGoForward()) web.goForward() }), LinearLayout.LayoutParams(0, dp(34), 1f))
+        navigation.addView(actionButton("↻", { web.reload() }), LinearLayout.LayoutParams(0, dp(34), 1f))
+        navigation.addView(actionButton("ارسال متن", {
+            web.evaluateJavascript("window.getSelection().toString()") { result ->
+                val selected = try { JSONArray("[$result]").optString(0) } catch (_: Exception) { "" }
+                if (selected.isNotBlank()) {
+                    currentInputConnection?.commitText(selected, 1)
+                    Toast.makeText(this, "متن به محل تایپ فرستاده شد.", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "ابتدا بخشی از متن صفحه را انتخاب کن.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }), LinearLayout.LayoutParams(0, dp(34), 2f))
+        panel.addView(navigation)
+
+        panel.addView(web, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(172)
+        ))
+        if (web.url.isNullOrBlank()) web.loadUrl(browserCurrentUrl)
+        root.addView(panel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(dp(2), dp(2), dp(2), dp(3)) })
     }
 
     private fun buildNumericKeyboard(root: LinearLayout): View {
@@ -418,6 +539,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 "ترجمه" -> "文"
                 "ایموجی" -> "😊"
                 "کد" -> "{}"
+                "مرورگر" -> "🌍"
                 "تنظیمات" -> "⚙"
                 "Ctrl" -> if (control) "CTRL" else "Ctrl"
                 "Shift" -> "Shift"
@@ -433,7 +555,7 @@ class DeveloperKeyboardService : InputMethodService() {
             textSize = when {
                 bottom && key == "Space" -> 14f
                 utility && key == "کد" -> 14f
-                utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "ترجمه", "تنظیمات") -> 21f
+                utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "مرورگر", "ترجمه", "تنظیمات") -> 21f
                 utility -> 12f
                 symbol && key.length > 1 -> 15f
                 symbol -> 17f
@@ -581,7 +703,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun handleKey(key: String) {
         val connection = currentInputConnection ?: return
         if (translatorMode && key !in setOf(
-                "Clip", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات",
+                "Clip", "Undo", "Redo", "ایموجی", "کد", "مرورگر", "ترجمه", "تنظیمات",
                 "Ctrl", "Shift", "Alt", "Esc", "🌐", "123", "ABC", "#+=", "#?=", "</>"
             )) {
             handleTranslatorInputKey(key)
@@ -598,6 +720,15 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             "تنظیمات" -> { settingsMode = true; setInputView(buildKeyboard()) }
             "ایموجی" -> { emojiMode = true; emojiCategory = "اخیر"; emojiQuery = ""; setInputView(buildKeyboard()) }
+            "مرورگر" -> {
+                closeTranslator()
+                clipboardMode = false
+                settingsMode = false
+                emojiMode = false
+                codeMode = false
+                browserMode = !browserMode
+                setInputView(buildKeyboard())
+            }
             "کد" -> {
                 closeTranslator()
                 clipboardMode = false
