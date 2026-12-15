@@ -860,13 +860,34 @@ class DeveloperKeyboardService : InputMethodService() {
     private fun replaceCurrentWord(word: String) {
         val connection = currentInputConnection ?: return
         val before = connection.getTextBeforeCursor(100, 0)?.toString().orEmpty()
-        val current = before.takeLastWhile { it.isLetter() }
-        if (current.isEmpty()) return
-        val previous = before.dropLast(current.length).trimEnd().takeLastWhile { it.isLetter() }
-        val count = current.codePointCount(0, current.length)
+        val after = connection.getTextAfterCursor(100, 0)?.toString().orEmpty()
+
+        // A suggestion can be selected even when no part of its word is before
+        // the cursor (for example, suggestions learned after a previous word).
+        // In that case insert it instead of silently ignoring the tap.
+        val currentBefore = before.takeLastWhile { it.isLetter() }
+        val currentAfter = after.takeWhile { it.isLetter() }
+        val previous = before.dropLast(currentBefore.length).trimEnd().takeLastWhile { it.isLetter() }
+        val deleteBefore = currentBefore.codePointCount(0, currentBefore.length)
+        val deleteAfter = currentAfter.codePointCount(0, currentAfter.length)
+        val insertion = if (currentBefore.isEmpty() && currentAfter.isEmpty()) {
+            "$word "
+        } else {
+            // Reuse whitespace already following the cursor; otherwise leave
+            // a separator after the replacement word.
+            if (after.drop(currentAfter.length).firstOrNull()?.isWhitespace() == true) word else "$word "
+        }
+
         connection.beginBatchEdit()
-        try { connection.deleteSurroundingTextInCodePoints(count, 0); connection.commitText("$word ", 1) }
-        finally { connection.endBatchEdit() }
+        try {
+            if (deleteBefore > 0 || deleteAfter > 0) {
+                connection.deleteSurroundingTextInCodePoints(deleteBefore, deleteAfter)
+            }
+            connection.commitText(insertion, 1)
+        } finally {
+            connection.endBatchEdit()
+        }
+
         val language = if (isEnglish) "en" else "fa"
         personalLexicon?.learn(word, language)
         if (previous.isNotBlank()) personalLexicon?.learnNext(previous, word, language)
