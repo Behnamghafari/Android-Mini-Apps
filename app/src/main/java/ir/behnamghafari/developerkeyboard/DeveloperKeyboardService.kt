@@ -75,6 +75,7 @@ class DeveloperKeyboardService : InputMethodService() {
     private val keyboardPrefs by lazy { createDeviceProtectedStorageContext().getSharedPreferences("keyboard_settings", MODE_PRIVATE) }
     private val clipboardTimestamps = mutableMapOf<String, Long>()
     private var clipboardSearchQuery = ""
+    private var clipboardSearchEditor: EditText? = null
     private var settingsMode = false
     private var emojiMode = false
     private var codeMode = false
@@ -108,7 +109,7 @@ class DeveloperKeyboardService : InputMethodService() {
             val suggestions = (localCorrections + systemSuggestions + learnedSuggestions)
                 .filter { it.isNotBlank() && !it.equals(requestedWord, ignoreCase = true) }
                 .filterNot { candidate -> dismissed.any { it.equals(candidate, ignoreCase = true) } }
-                .distinct().take(3)
+                .distinct().take(5)
             mainHandler.post {
                 if (info.sequence != spellRequestSequence || requestedWord != activeSpellWord || clipboardMode || translatorMode) return@post
                 val current = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
@@ -223,7 +224,7 @@ class DeveloperKeyboardService : InputMethodService() {
             utility = true
         )
 
-        if (spellSuggestions.isNotEmpty()) addSuggestionRow(root)
+        addSuggestionRow(root)
 
         if (extraSymbols) {
             // Programming-symbol mode replaces the number row with three symbol rows.
@@ -232,7 +233,7 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             addWeightedKeyRow(root, extraSymbolRow, height = 36, symbolRow = true)
         } else {
-            addWeightedKeyRow(root, numberRow, height = 36, symbolRow = true)
+            addWeightedKeyRow(root, if (isEnglish) numberRow else listOf("۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹", "۰"), height = 36, symbolRow = true)
         }
 
         val keyHeight = keyboardPrefs.getInt("key_height", 46).coerceIn(36, 58)
@@ -584,6 +585,10 @@ class DeveloperKeyboardService : InputMethodService() {
 
     private fun handleKey(key: String) {
         val connection = currentInputConnection ?: return
+        if (clipboardMode && clipboardSearchEditor?.hasFocus() == true && key !in setOf("Clip", "بازگشت", "تنظیمات")) {
+            handleClipboardSearchKey(key)
+            return
+        }
         if (translatorMode && key !in setOf(
                 "Clip", "Undo", "Redo", "ایموجی", "کد", "ترجمه", "تنظیمات",
                 "Ctrl", "Shift", "Alt", "Esc", "🌐", "123", "ABC", "#+=", "#?=", "</>"
@@ -632,6 +637,7 @@ class DeveloperKeyboardService : InputMethodService() {
             }
             "بازگشت" -> {
                 clipboardMode = false
+                clipboardSearchEditor = null
                 closeTranslator()
                 settingsMode = false
                 emojiMode = false
@@ -693,7 +699,12 @@ class DeveloperKeyboardService : InputMethodService() {
                 else connection.commitText("    ", 1)
                 clearOneShotModifiers()
             }
-            "↵" -> { sendModifiedKey(KeyEvent.KEYCODE_ENTER); clearOneShotModifiers() }
+            "↵" -> {
+                val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
+                if (action == EditorInfo.IME_ACTION_SEND) connection.commitText("\n", 1)
+                else sendModifiedKey(KeyEvent.KEYCODE_ENTER)
+                clearOneShotModifiers()
+            }
             "⌫" -> {
                 // Send the platform Backspace key so the target editor applies its
                 // native selection-deletion behavior (including reversed selections).
@@ -812,7 +823,7 @@ class DeveloperKeyboardService : InputMethodService() {
         pendingSpellWords[sequence] = word
         pendingSpellWords.keys.filter { it < sequence - 8 }.forEach { pendingSpellWords.remove(it) }
         try {
-            spellSession?.getSuggestions(TextInfo(word, 0, sequence), 3)
+            spellSession?.getSuggestions(TextInfo(word, 0, sequence), 5)
         } catch (_: Exception) { pendingSpellWords.remove(sequence) }
     }
 
@@ -826,7 +837,7 @@ class DeveloperKeyboardService : InputMethodService() {
 
     private fun addSuggestionRow(root: LinearLayout) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        spellSuggestions.take(3).forEach { suggestion ->
+        spellSuggestions.take(5).forEach { suggestion ->
             val suggestionButton = actionButton(suggestion) { replaceCurrentWord(suggestion) }
             suggestionButton.setOnLongClickListener {
                 val language = if (isEnglish) "en" else "fa"
@@ -839,20 +850,22 @@ class DeveloperKeyboardService : InputMethodService() {
                 Toast.makeText(this, "این پیشنهاد حذف شد", Toast.LENGTH_SHORT).show()
                 true
             }
-            row.addView(suggestionButton,
-                LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(3), dp(1), dp(3), dp(1)) })
+            row.addView(suggestionButton, LinearLayout.LayoutParams(0, dp(34), 1f).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) })
         }
+        if (spellSuggestions.isEmpty()) row.visibility = View.INVISIBLE
         root.addView(row, LinearLayout.LayoutParams(-1, dp(36)))
     }
 
     private fun replaceCurrentWord(word: String) {
         val connection = currentInputConnection ?: return
-        val before = connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+        val before = connection.getTextBeforeCursor(100, 0)?.toString().orEmpty()
         val current = before.takeLastWhile { it.isLetter() }
+        if (current.isEmpty()) return
         val previous = before.dropLast(current.length).trimEnd().takeLastWhile { it.isLetter() }
-        if (current.isNotEmpty()) connection.deleteSurroundingText(current.length, 0)
-        // Accepting a suggestion also completes the word boundary, just like Space.
-        connection.commitText("$word ", 1)
+        val count = current.codePointCount(0, current.length)
+        connection.beginBatchEdit()
+        try { connection.deleteSurroundingTextInCodePoints(count, 0); connection.commitText("$word ", 1) }
+        finally { connection.endBatchEdit() }
         val language = if (isEnglish) "en" else "fa"
         personalLexicon?.learn(word, language)
         if (previous.isNotBlank()) personalLexicon?.learnNext(previous, word, language)
@@ -1403,7 +1416,7 @@ class DeveloperKeyboardService : InputMethodService() {
 
     private fun buildClipboardKeyboard(root: LinearLayout): View {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        header.addView(actionButton("بازگشت", { clipboardMode = false; setInputView(buildKeyboard()) }),
+        header.addView(actionButton("بازگشت", { clipboardMode = false; clipboardSearchEditor = null; setInputView(buildKeyboard()) }),
             LinearLayout.LayoutParams(0, dp(40), 1f))
         header.addView(actionButton("پاک‌کردن تاریخچه", {
             clipboardHistory.removeAll { it !in pinnedClips }
@@ -1420,7 +1433,11 @@ class DeveloperKeyboardService : InputMethodService() {
             background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Color.rgb(55, 60, 68)) }
             setText(clipboardSearchQuery)
         }
+        clipboardSearchEditor = search
+        search.showSoftInputOnFocus = false
+        search.isFocusableInTouchMode = true
         root.addView(search, LinearLayout.LayoutParams(-1, dp(40)).apply { setMargins(dp(4), dp(3), dp(4), dp(4)) })
+        search.requestFocus()
         val scroll = ScrollView(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun renderClipboard(query: String) {
@@ -1437,8 +1454,34 @@ class DeveloperKeyboardService : InputMethodService() {
         })
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
+        addWeightedKeyRow(root, if (isEnglish) numberRow else listOf("۱","۲","۳","۴","۵","۶","۷","۸","۹","۰"), height = 29, symbolRow = true)
+        val rows = if (isEnglish) listOf(listOf("q","w","e","r","t","y","u","i","o","p"),listOf("a","s","d","f","g","h","j","k","l"),listOf("Shift","z","x","c","v","b","n","m","⌫")) else listOf(listOf("ض","ص","ث","ق","ف","غ","ع","ه","خ","ح","ج","چ"),listOf("ش","س","ی","ب","ل","ا","ت","ن","م","ک","گ"),listOf("Shift","ظ","ط","ز","ر","ذ","د","پ","و","⌫"))
+        rows.forEach { addWeightedKeyRow(root, it, height = 30) }
+        addWeightedKeyRow(root, listOf(if (numberMode) "ABC" else "123", "🌐", "Space", "⌫", "↵"), height = 36, bottom = true)
         return root
+    }
+
+    private fun handleClipboardSearchKey(key: String) {
+        val editor = clipboardSearchEditor ?: return
+        val editable = editor.text ?: return
+        var start = editor.selectionStart.coerceAtLeast(0)
+        var end = editor.selectionEnd.coerceAtLeast(0)
+        if (start > end) { val swap = start; start = end; end = swap }
+        when (key) {
+            "🌐" -> { isEnglish = !isEnglish; refreshSpellChecker(); setInputView(buildKeyboard()); return }
+            "123", "ABC" -> { numberMode = !numberMode; setInputView(buildKeyboard()); return }
+            "Shift" -> { shift = !shift; return }
+            "Space" -> editable.replace(start, end, " ")
+            "⌫" -> { if (start != end) editable.delete(start, end) else if (start > 0) { val p = Character.offsetByCodePoints(editable, start, -1); editable.delete(p, start); start = p } }
+            "↵" -> editor.clearFocus()
+            "Home" -> start = 0
+            "End" -> start = editable.length
+            "←" -> start = (start - 1).coerceAtLeast(0)
+            "→" -> start = (end + 1).coerceAtMost(editable.length)
+            else -> { val output = if (shift) shiftedSymbols[key] ?: if (isEnglish) key.uppercase() else key else key; editable.replace(start, end, output); start += output.length }
+        }
+        editor.setSelection(start.coerceIn(0, editable.length))
+        if (shift) shift = false
     }
 
     private fun addClipboardSection(parent: LinearLayout, title: String, items: List<String>) {
