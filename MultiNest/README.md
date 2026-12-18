@@ -4,7 +4,7 @@ MultiNest is an Android application experiment for creating independent installa
 
 ## Project status
 
-This is the initial Android project scaffold. APK inspection, compatibility analysis, repackaging, signing, and installation workflows have not been implemented yet.
+The initial APK analysis layer is now in place. It inspects ZIP/APK structure, locates the manifest and DEX files, inventories native ABIs and assets, and reports structural warnings. Android PackageManager is used separately to read package metadata and signer certificate SHA-256 fingerprints. Repackaging, compatibility verdicts, signing, and installation workflows are not implemented yet.
 
 ## Technical baseline
 
@@ -19,7 +19,7 @@ This is the initial Android project scaffold. APK inspection, compatibility anal
 
 ## Build
 
-Run Gradle from the repository root, targeting this standalone project:
+Run Gradle from the repository root, targeting this standalone project. GitHub Actions also runs the unit tests and debug APK build when MultiNest files change on the `multinest` branch:
 
 ```bash
 gradle -p MultiNest --no-daemon :app:testDebugUnitTest
