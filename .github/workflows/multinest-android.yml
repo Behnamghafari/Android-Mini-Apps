@@ -1,0 +1,47 @@
+name: MultiNest Android
+
+on:
+  push:
+    branches: [multinest]
+    paths:
+      - "MultiNest/**"
+      - ".github/workflows/multinest-android.yml"
+  pull_request:
+    branches: [multinest]
+    paths:
+      - "MultiNest/**"
+      - ".github/workflows/multinest-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Run unit tests
+        run: gradle -p MultiNest --no-daemon :app:testDebugUnitTest
+
+      - name: Build debug APK
+        run: gradle -p MultiNest --no-daemon :app:assembleDebug
