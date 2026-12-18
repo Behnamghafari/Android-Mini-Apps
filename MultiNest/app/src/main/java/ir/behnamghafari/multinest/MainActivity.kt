@@ -28,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toFile
 import ir.behnamghafari.multinest.analyzer.ApkAnalysisResult
 import ir.behnamghafari.multinest.analyzer.ApkArchiveInspector
 import ir.behnamghafari.multinest.analyzer.ApkPackageMetadata
@@ -167,9 +166,10 @@ private fun inspectSelectedApk(context: Context, uri: Uri): InspectionUiState {
     var temporaryFile: File? = null
 
     return try {
-        temporaryFile = File.createTempFile("multinest-", ".apk", context.cacheDir)
+        val tempFile = File.createTempFile("multinest-", ".apk", context.cacheDir)
+        temporaryFile = tempFile
         context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(temporaryFile).use { output ->
+            FileOutputStream(tempFile).use { output ->
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                 var totalBytes = 0L
                 while (true) {
@@ -184,8 +184,8 @@ private fun inspectSelectedApk(context: Context, uri: Uri): InspectionUiState {
             }
         } ?: throw IOException("امکان خواندن فایل انتخاب‌شده وجود ندارد.")
 
-        val analysis = ApkArchiveInspector().inspect(temporaryFile)
-        val metadata = InstalledPackageMetadataReader(context).read(temporaryFile)
+        val analysis = ApkArchiveInspector().inspect(tempFile)
+        val metadata = InstalledPackageMetadataReader(context).read(tempFile)
 
         InspectionUiState(
             selectedFileName = displayName,
