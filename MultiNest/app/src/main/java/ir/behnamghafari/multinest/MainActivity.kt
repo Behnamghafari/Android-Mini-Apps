@@ -290,8 +290,9 @@ private fun InfoRow(label: String, value: String) {
         )
         Text(
             value,
-            style = MaterialTheme.typography.bodyMedium,
-            textDirection = TextDirection.ContentOrLtr
+            style = MaterialTheme.typography.bodyMedium.copy(
+                textDirection = TextDirection.ContentOrLtr
+            )
         )
     }
 }
