@@ -11,8 +11,14 @@ class ApkArchiveInspectorTest {
 
     @Test
     fun recognizesValidApkStructure() {
-        val apk = createArchive("AndroidManifest.xml", "classes.dex", "resources.arsc",
-            "assets/config.json", "lib/arm64-v8a/libsample.so", "META-INF/CERT.RSA")
+        val apk = createArchive(
+            "AndroidManifest.xml",
+            "classes.dex",
+            "resources.arsc",
+            "assets/config.json",
+            "lib/arm64-v8a/libsample.so",
+            "META-INF/CERT.RSA"
+        )
         val result = inspector.inspect(apk)
         assertTrue(result.isValidZip)
         assertTrue(result.hasManifest)
@@ -21,7 +27,7 @@ class ApkArchiveInspectorTest {
         assertTrue(result.hasResources)
         assertTrue(result.hasAssets)
         assertTrue(result.hasLegacySignatureFiles)
-        assertTrue(result.isProbablyInstallable)
+        assertTrue(result.hasMinimumStructure)
     }
 
     @Test
@@ -30,15 +36,31 @@ class ApkArchiveInspectorTest {
         assertFalse(result.hasManifest)
         assertEquals(0, result.dexFileCount)
         assertEquals(2, result.errors.size)
-        assertFalse(result.isProbablyInstallable)
+        assertFalse(result.hasMinimumStructure)
     }
 
     @Test
-    fun countsMultipleDexFiles() {
-        val result = inspector.inspect(createArchive(
-            "AndroidManifest.xml", "classes.dex", "classes2.dex", "classes3.dex"
-        ))
-        assertEquals(3, result.dexFileCount)
+    fun countsMultipleDexFilesIncludingDoubleDigitNames() {
+        val result = inspector.inspect(
+            createArchive(
+                "AndroidManifest.xml",
+                "classes.dex",
+                "classes2.dex",
+                "classes3.dex",
+                "classes10.dex",
+                "classes12.dex"
+            )
+        )
+        assertEquals(5, result.dexFileCount)
+        assertTrue(result.hasMinimumStructure)
+    }
+
+    @Test
+    fun ignoresInvalidDexSuffix() {
+        val result = inspector.inspect(
+            createArchive("AndroidManifest.xml", "classes.dex", "classes1.dex")
+        )
+        assertEquals(1, result.dexFileCount)
     }
 
     @Test

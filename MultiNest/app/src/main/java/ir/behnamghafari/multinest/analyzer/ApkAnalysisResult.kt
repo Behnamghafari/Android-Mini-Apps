@@ -13,7 +13,11 @@ data class ApkAnalysisResult(
     val warnings: List<String>,
     val errors: List<String>
 ) {
-    val isProbablyInstallable: Boolean
+    /**
+     * Confirms only the minimum archive structure expected by this inspector.
+     * It does not prove that Android can install or run the APK.
+     */
+    val hasMinimumStructure: Boolean
         get() = isValidZip && hasManifest && dexFileCount > 0 && errors.isEmpty()
 }
 

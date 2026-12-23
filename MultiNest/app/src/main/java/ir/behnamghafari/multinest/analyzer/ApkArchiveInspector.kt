@@ -49,11 +49,11 @@ class ApkArchiveInspector(
                         break
                     }
                     if (entrySize > 0L) {
-                        totalUncompressedBytes += entrySize
-                        if (totalUncompressedBytes > limits.maxTotalUncompressedBytes) {
+                        if (entrySize > limits.maxTotalUncompressedBytes - totalUncompressedBytes) {
                             errors += "The archive exceeds the total uncompressed size limit."
                             break
                         }
+                        totalUncompressedBytes += entrySize
                     }
 
                     val name = entry.name
@@ -61,7 +61,8 @@ class ApkArchiveInspector(
                         name == "AndroidManifest.xml" -> hasManifest = true
                         name == "resources.arsc" -> hasResources = true
                         name.startsWith("assets/") -> hasAssets = true
-                        name.matches(Regex("classes(?:[2-9][0-9]*)?\\.dex")) -> dexFileCount++
+                        name == "classes.dex" ||
+                            name.matches(Regex("""classes(?:[2-9]|[1-9][0-9]+)\.dex""")) -> dexFileCount++
                         name.startsWith("lib/") && name.endsWith(".so") -> {
                             val parts = name.split('/')
                             if (parts.size >= 3 && parts[1].isNotBlank()) nativeAbis += parts[1]
@@ -77,9 +78,11 @@ class ApkArchiveInspector(
                 if (!hasManifest) errors += "AndroidManifest.xml is missing."
                 if (dexFileCount == 0) errors += "No classes*.dex file was found."
                 if (!hasResources) warnings += "resources.arsc was not found; this may be an unusual APK."
-                if (nativeAbis.isNotEmpty()) warnings += "Native libraries were found. ABI compatibility must be checked on the target device."
+                if (nativeAbis.isNotEmpty()) {
+                    warnings += "Native libraries were found. ABI compatibility must be checked on the target device."
+                }
                 if (!hasLegacySignatureFiles) {
-                    warnings += "No legacy META-INF signature files were found. APK v2/v3 signing is stored outside normal ZIP entries and is not checked here."
+                    warnings += "No legacy META-INF signature files were found; APK v2/v3 signing is not checked here."
                 } else {
                     warnings += "Legacy signature-related files exist, but their cryptographic validity has not been verified."
                 }
@@ -103,7 +106,7 @@ class ApkArchiveInspector(
         } catch (_: SecurityException) {
             failed(file, "The app does not have permission to read this file.")
         } catch (exception: Exception) {
-            failed(file, "APK inspection failed: ${exception.message ?: "unknown error"}")
+            failed(file, "APK inspection failed: " + (exception.message ?: "unknown error"))
         }
     }
 
