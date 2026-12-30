@@ -177,6 +177,8 @@ class DeveloperKeyboardService : InputMethodService() {
     ) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            // Keep the physical key order stable when the app locale changes.
+            layoutDirection = if (isEnglish) View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER
         }
         keys.forEach { key ->
@@ -260,6 +262,8 @@ class DeveloperKeyboardService : InputMethodService() {
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            // Utility keys follow the active keyboard language, not the device layout direction.
+            layoutDirection = if (isEnglish) View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER_VERTICAL
         }
         keys.forEach { key ->
