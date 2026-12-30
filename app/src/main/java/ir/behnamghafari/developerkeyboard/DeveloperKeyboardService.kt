@@ -308,6 +308,7 @@ class DeveloperKeyboardService : InputMethodService() {
     ) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER
         }
         keys.forEach { key ->
@@ -392,9 +393,11 @@ class DeveloperKeyboardService : InputMethodService() {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             isFillViewport = false
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_VERTICAL
         }
         keys.forEach { key ->
