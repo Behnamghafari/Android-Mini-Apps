@@ -255,7 +255,7 @@ class DeveloperKeyboardService : InputMethodService() {
                 "ؤ", "ئ", "ة", "ۀ", "ٱ", "ء", "«", "»", "×", "(", ")", "{",
                 "}", "[", "]", "ـ", "لا", "ٓ", "ٔ"
             )
-            val persianLetters = letterRows.filter { it.none { key -> key == "Shift" || key == "⌫" } }.flatten()
+            val persianLetters = letterRows.flatten().filter { it != "Shift" && it != "⌫" }
             val persianShiftMap = persianLetters.zip(persianShifted).toMap()
             val displayed = row.map {
                 when {
