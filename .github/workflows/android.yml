@@ -1,5 +1,4 @@
 name: Android CI
-# Trigger release validation
 
 on:
   push:
@@ -34,21 +33,36 @@ jobs:
           gradle-version: '8.9'
       - name: Run unit tests
         run: gradle --no-daemon testDebugUnitTest
+      - name: Require release signing secrets
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
       - name: Decode release signing key
         if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
-        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/developer-keyboard-release.jks"
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/developer-keyboard-release.jks"
+          test -s "$RUNNER_TEMP/developer-keyboard-release.jks"
       - name: Build signed release APK
         if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/developer-keyboard-release.jks
         run: gradle --no-daemon assembleRelease
-      - name: Build unsigned release APK
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 == '' }}
+      - name: Build unsigned release APK for pull requests only
+        if: ${{ github.event_name == 'pull_request' && env.ANDROID_KEYSTORE_BASE64 == '' }}
         run: gradle --no-daemon assembleRelease
+      - name: Verify release APK signature
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK_PATH"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: developer-keyboard-${{ github.sha }}
-          path: |
-            app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
