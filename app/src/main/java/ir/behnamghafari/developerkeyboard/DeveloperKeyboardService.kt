@@ -250,7 +250,20 @@ class DeveloperKeyboardService : InputMethodService() {
             listOf("Shift", "ظ", "ط", "ز", "ر", "ذ", "د", "پ", "و", "⌫")
         )
         letterRows.forEachIndexed { index, row ->
-            val displayed = row.map { if (shift && isEnglish && it.length == 1) it.uppercase() else it }
+            val persianShifted = listOf(
+                "!", "؟", "،", "؛", ":", "٪", "…", "٫", "٬", "آ", "أ", "إ",
+                "ؤ", "ئ", "ة", "ۀ", "ٱ", "ء", "«", "»", "×", "(", ")", "{",
+                "}", "[", "]", "ـ", "لا", "ٓ", "ٔ"
+            )
+            val persianLetters = letterRows.filter { it.none { key -> key == "Shift" || key == "⌫" } }.flatten()
+            val persianShiftMap = persianLetters.zip(persianShifted).toMap()
+            val displayed = row.map {
+                when {
+                    shift && isEnglish && it.length == 1 -> it.uppercase()
+                    shift && !isEnglish -> persianShiftMap[it] ?: it
+                    else -> it
+                }
+            }
             addWeightedKeyRow(root, displayed, height = if (index == 2) keyHeight - 1 else keyHeight)
         }
 
@@ -274,11 +287,10 @@ class DeveloperKeyboardService : InputMethodService() {
         val digits = if (isEnglish) "0123456789".map { it.toString() }
             else "۰۱۲۳۴۵۶۷۸۹".map { it.toString() }
         val rows = if (!numericExtraSymbols) listOf(
-            listOf(digits[7], digits[8], digits[9], "÷"),
+            listOf(digits[1], digits[2], digits[3], "÷"),
             listOf(digits[4], digits[5], digits[6], "×"),
-            listOf(digits[1], digits[2], digits[3], "−"),
-            listOf("(", digits[0], ")", "+"),
-            listOf("%", ".", ",", "=")
+            listOf(digits[7], digits[8], digits[9], "−"),
+            listOf("(", digits[0], ")", "+")
         ) else listOf(
             listOf("√", "π", "^", "±"),
             listOf("€", "$", "£", "¥"),
@@ -437,11 +449,17 @@ class DeveloperKeyboardService : InputMethodService() {
                 else -> key
             }
             isAllCaps = false
+            if (key == "</>") {
+                setSingleLine(true)
+                maxLines = 1
+                includeFontPadding = false
+            }
             textSize = when {
                 bottom && key == "Space" -> 14f
                 utility && key == "کد" -> 14f
                 utility && key in listOf("Clip", "Undo", "Redo", "ایموجی", "ترجمه", "تنظیمات") -> 21f
                 utility -> 12f
+                key == "</>" -> 10f
                 symbol && key.length > 1 -> 15f
                 symbol -> 17f
                 key.length > 3 -> 12f
